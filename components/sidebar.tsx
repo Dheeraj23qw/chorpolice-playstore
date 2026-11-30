@@ -37,7 +37,7 @@ import {
   Lightbulb,
   Gift,
   RotateCcw,
-} from "lucide-react-native";
+} from "@/components/icons/lucide";
 
 import { rf } from "@/utils/responsive";
 import { Text } from "./Text";

@@ -3,13 +3,12 @@ import { CP_FLOW_TIMINGS } from "@/constants/cpFlowTimings";
 import {
   MYSTERY_CARD_HEIGHT,
   MYSTERY_CARD_WIDTH,
-  MYSTERY_SHUFFLE_PATHS,
-  MYSTERY_SHUFFLE_ROTATIONS,
   MYSTERY_SLOTS,
   MYSTERY_BOARD_HEIGHT,
   MYSTERY_BOARD_WIDTH,
 } from "../constants";
 import { InvestigationTarget } from "../types";
+import { movingCardsAtStep, ShufflePlan } from "./shellGame";
 
 export const getMysteryCardState = (
   _target: InvestigationTarget,
@@ -68,10 +67,13 @@ export const getMysteryMotion = (
   idx: number,
   isClicked: boolean,
   gamePhase: string,
+  plan: ShufflePlan,
   mysteryShuffleStep: number,
   mysteryRevealStep = 0,
   targetId = "",
 ) => {
+  // Where the shell game left this card — the police taps it here.
+  const restingSlotIdx = plan.finalSlots[idx] ?? idx;
   // Police-reveal sequence (staged):
   //   step 1 — board freezes; the 2 unselected cards smash out of the phone.
   //   step 2 — the selected card travels to the center, then flips later.
@@ -97,7 +99,7 @@ export const getMysteryMotion = (
         };
       }
       // Step 1: the selected card stays frozen in its slot ("stop everything").
-      const slot = MYSTERY_SLOTS[idx] ?? MYSTERY_SLOTS[0];
+      const slot = MYSTERY_SLOTS[restingSlotIdx] ?? MYSTERY_SLOTS[0];
       return {
         animate: {
           left: slot.left,
@@ -130,31 +132,26 @@ export const getMysteryMotion = (
     };
   }
 
-  const route =
-    gamePhase === "investigation_shuffle"
-      ? (MYSTERY_SHUFFLE_PATHS[idx]?.[mysteryShuffleStep] ?? idx)
-      : idx;
-  const slot = MYSTERY_SLOTS[route] ?? MYSTERY_SLOTS[idx] ?? MYSTERY_SLOTS[0];
+  const isShuffling = gamePhase === "investigation_shuffle";
+  const route = isShuffling
+    ? (plan.slotsByStep[mysteryShuffleStep]?.[idx] ?? restingSlotIdx)
+    : restingSlotIdx;
+  const slot = MYSTERY_SLOTS[route] ?? MYSTERY_SLOTS[0];
+  const isMoving = isShuffling && movingCardsAtStep(plan, mysteryShuffleStep).has(idx);
 
   return {
     animate: {
       left: slot.left,
       top: slot.top,
       opacity: 1,
-      scale:
-        isClicked && gamePhase === "police_turn"
-          ? 1.05
-          : gamePhase === "investigation_shuffle"
-            ? 1.02
-            : 1,
-      rotateZ:
-        gamePhase === "investigation_shuffle"
-          ? (MYSTERY_SHUFFLE_ROTATIONS[idx]?.[mysteryShuffleStep] ?? "0deg")
-          : "0deg",
+      // Swapping cards lift and tilt so the eye can follow them.
+      scale: isClicked && gamePhase === "police_turn" ? 1.05 : isMoving ? 1.08 : 1,
+      rotateZ: isMoving ? (mysteryShuffleStep % 2 === 0 ? "-7deg" : "7deg") : "0deg",
     },
     transition: {
       type: "timing" as const,
-      duration: gamePhase === "investigation_shuffle" ? 440 : 260,
+      // Each swap uses ~85% of its time slot, so faster rounds feel faster.
+      duration: isShuffling ? Math.max(180, Math.round(plan.swapMs * 0.85)) : 260,
     },
   };
 };

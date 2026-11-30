@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, createContext, useContext } from "react";
 import * as Updates from "expo-updates";
+import { AppState, InteractionManager } from "react-native";
 import { useAppSelector } from "@/hooks/useAppRedux";
 import { checkAppUpdate } from "@/utils/versionCheck";
 import { GamePhase } from "@/redux/reducers/sessionSlice";
@@ -29,6 +30,21 @@ const GAME_PHASES_REQUIRING_DEFERRED_RESTART: GamePhase[] = [
   "investigation_shuffle",
   "video_transition",
 ];
+
+/**
+ * Race a promise against a timeout WITHOUT leaking the timer. The previous
+ * Promise.race(task, setTimeout-reject) left the timer running, so every
+ * successful check later fired an unhandled "timed out" rejection.
+ */
+const withTimeout = <T,>(task: Promise<T>, ms: number, message: string): Promise<T> => {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(message)), ms);
+  });
+  return Promise.race([task, timeout]).finally(() => {
+    if (timer) clearTimeout(timer);
+  });
+};
 
 let globalUpdateLock = false;
 let lastCheckTimestamp = 0;
@@ -103,12 +119,11 @@ export const UpdateProvider: React.FC<{ children: React.ReactNode }> = ({
         return;
       }
 
-      const checkTask = Updates.checkForUpdateAsync();
-      const timeoutPromise = new Promise<never>((_, reject) =>
-        setTimeout(() => reject(new Error("Update check timed out")), 10000),
+      const update = await withTimeout(
+        Updates.checkForUpdateAsync(),
+        10000,
+        "Update check timed out",
       );
-
-      const update = await Promise.race([checkTask, timeoutPromise]) as Updates.UpdateCheckResult;
 
       if (!update.isAvailable) {
         if (thisCheckId !== checkIdRef.current) return;
@@ -124,12 +139,11 @@ export const UpdateProvider: React.FC<{ children: React.ReactNode }> = ({
 
       setUpdateState({ status: "ota-downloading" });
 
-      const fetchTask = Updates.fetchUpdateAsync();
-      const fetchTimeout = new Promise<never>((_, reject) =>
-        setTimeout(() => reject(new Error("OTA download timed out")), 60000),
+      const result = await withTimeout(
+        Updates.fetchUpdateAsync(),
+        60000,
+        "OTA download timed out",
       );
-
-      const result = await Promise.race([fetchTask, fetchTimeout]) as Updates.UpdateFetchResult;
 
       if (result.isNew) {
         if (thisCheckId !== checkIdRef.current) return;
@@ -153,12 +167,11 @@ export const UpdateProvider: React.FC<{ children: React.ReactNode }> = ({
     setUpdateState({ status: "ota-downloading" });
 
     try {
-      const fetchTask = Updates.fetchUpdateAsync();
-      const fetchTimeout = new Promise<never>((_, reject) =>
-        setTimeout(() => reject(new Error("OTA download timed out")), 60000),
+      const result = await withTimeout(
+        Updates.fetchUpdateAsync(),
+        60000,
+        "OTA download timed out",
       );
-
-      const result = await Promise.race([fetchTask, fetchTimeout]) as Updates.UpdateFetchResult;
 
       if (result.isNew) {
         setUpdateState({ status: "ota-ready" });
@@ -178,6 +191,8 @@ export const UpdateProvider: React.FC<{ children: React.ReactNode }> = ({
         setIsUpdating(true);
         const { Linking } = await import("react-native");
         await Linking.openURL(current.url);
+        // Store opened: if the user returns without updating, allow retry.
+        setIsUpdating(false);
       } catch (error: any) {
         console.error("[UPDATE] Open URL failed:", error);
         setIsUpdating(false);
@@ -202,17 +217,19 @@ export const UpdateProvider: React.FC<{ children: React.ReactNode }> = ({
     }
   }, []);
 
+  // STARTUP: first check runs after Home is on screen (never competes with the
+  // first frame), and again whenever the app returns to the foreground — the
+  // 5-minute cooldown in checkForUpdate prevents spamming the network.
   useEffect(() => {
-    let cancelled = false;
-    const run = async () => {
-      await Promise.resolve();
-      if (!cancelled) {
-        await checkForUpdate();
-      }
-    };
-    run();
+    const initial = InteractionManager.runAfterInteractions(() => {
+      void checkForUpdate();
+    });
+    const sub = AppState.addEventListener("change", (state) => {
+      if (state === "active") void checkForUpdate();
+    });
     return () => {
-      cancelled = true;
+      initial.cancel();
+      sub.remove();
     };
   }, [checkForUpdate]);
 

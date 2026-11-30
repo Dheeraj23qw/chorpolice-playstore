@@ -1,6 +1,6 @@
 import React from "react";
 import { View } from "react-native";
-import { ChevronRight } from "lucide-react-native";
+import { ChevronRight } from "@/components/icons/lucide";
 import { Text } from "@/components/Text";
 
 export default function Row({

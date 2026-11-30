@@ -1,7 +1,7 @@
 import React from "react";
 import { Pressable, View } from "react-native";
 import { MotiView } from "moti";
-import { Ionicons } from "@expo/vector-icons";
+import Ionicons from "@expo/vector-icons/Ionicons";
 import { rf } from "@/utils/responsive";
 
 interface FloatingDebugToggleProps {

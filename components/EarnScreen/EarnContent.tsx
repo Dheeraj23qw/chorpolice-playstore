@@ -2,7 +2,7 @@
 import React from "react";
 import { ScrollView, View, Pressable } from "react-native";
 import { MotiView } from "moti";
-import { Gift, Share2, Users } from "lucide-react-native";
+import { Gift, Share2, Users } from "@/components/icons/lucide";
 import * as Haptics from "expo-haptics";
 
 import { Text } from "@/components/Text";

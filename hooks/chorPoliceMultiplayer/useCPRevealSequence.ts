@@ -144,7 +144,11 @@ export const useCPRevealSequence = ({
         }
         setInvisibleIndices([0, 1, 2, 3]);
         dispatch(setReduxGamePhase("investigation_shuffle"));
-        setMessage("Catch the Thief and stay away from Joker.");
+        // EXCITEMENT: shell game — cards are shown, then swapped faster each round.
+        const round = Number(packet.round) || 1;
+        const speed =
+          round >= 4 ? " ⚡ MAX SPEED!" : round === 3 ? " ⚡ Faster!" : round === 2 ? " Speeding up…" : "";
+        setMessage(`👀 Watch the Thief card!${speed}`);
         AudioEngine.play("spin", "gameplay");
       }, OFFSET_MYSTERY_SHUFFLE);
       timerRefs.current.push(t_mysteryShuffle);
@@ -160,9 +164,9 @@ export const useCPRevealSequence = ({
           );
 
         setPopupIndex(null);
-        setMessage("Catch the Thief and stay away from Joker.");
         setMysteryRevealStep(0);
         dispatch(setReduxGamePhase("police_turn"));
+        setMessage("Where's the Thief? Tap to catch — avoid the Joker!");
 
         if (resolvedRole === "Police") {
           setAreCardsClickable(true);

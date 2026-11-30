@@ -1,7 +1,7 @@
 import React from "react";
 import { View, TouchableOpacity, Image, StyleSheet } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
-import { Zap, Lock, Sparkles } from "lucide-react-native";
+import { Zap, Lock, Sparkles } from "@/components/icons/lucide";
 import { Text } from "@/components/Text";
 import { rf } from "@/utils/responsive";
 

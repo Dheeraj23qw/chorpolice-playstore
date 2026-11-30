@@ -5,7 +5,7 @@ import Animated, {
   useAnimatedStyle,
   withSpring,
 } from "react-native-reanimated";
-import { Ionicons } from "@expo/vector-icons";
+import Ionicons from "@expo/vector-icons/Ionicons";
 import { wp } from "@/utils/responsive";
 import { GameModeType } from "@/constants/gamemode";
 import { Text } from "../Text";

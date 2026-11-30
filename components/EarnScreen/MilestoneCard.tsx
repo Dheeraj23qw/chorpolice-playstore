@@ -2,7 +2,7 @@ import React, { useEffect, useState } from "react";
 import { View, TouchableOpacity } from "react-native";
 import { MotiView } from "moti";
 import * as Haptics from "expo-haptics";
-import { Trophy, Lock, CheckCircle2, Flame } from "lucide-react-native";
+import { Trophy, Lock, CheckCircle2, Flame } from "@/components/icons/lucide";
 import { Text } from "@/components/Text";
 import { RewardTier } from "@/constants/RewardsConst";
 import { getOfferTimeData } from "@/utils/time";

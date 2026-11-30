@@ -1,5 +1,8 @@
 import Constants from "expo-constants";
-import { isValidSemver, normalizeSemver } from "@/utils/semver";
+import { isNewerVersion, isValidSemver, normalizeSemver } from "@/utils/semver";
+
+/** Version-config fetch must never hang the update flow on a bad network. */
+const VERSION_FETCH_TIMEOUT_MS = 8000;
 
 const UPDATE_CONFIG_URL =
   "https://gist.githubusercontent.com/Dheeraj23qw/895f8ccc58542c3c997ca6ca299b819e/raw/version.json";
@@ -77,12 +80,17 @@ export async function checkAppUpdate(): Promise<{
   isMandatory: boolean;
 }> {
   try {
-    const response = await fetch(
-      `${UPDATE_CONFIG_URL}?t=${Date.now()}`,
-      {
+    const controller = new AbortController();
+    const abortTimer = setTimeout(() => controller.abort(), VERSION_FETCH_TIMEOUT_MS);
+    let response: Response;
+    try {
+      response = await fetch(`${UPDATE_CONFIG_URL}?t=${Date.now()}`, {
         cache: "no-store",
-      },
-    );
+        signal: controller.signal,
+      });
+    } finally {
+      clearTimeout(abortTimer);
+    }
 
     if (!response.ok) throw new Error("Failed to fetch version info");
 
@@ -99,11 +107,15 @@ export async function checkAppUpdate(): Promise<{
       };
     }
 
-    const currentVersion = Constants.expoConfig?.version || "7.5.0";
+    const currentVersion = Constants.expoConfig?.version || "7.7.0";
     const normalizedCurrent = normalizeSemver(currentVersion);
 
     return {
-      isAvailable: normalizedCurrent !== config.latestVersion,
+      // BUG-FIX: was `current !== latest`, so a build NEWER than the remote
+      // config (e.g. 7.6.0 while the config still says 7.5.0) was told to
+      // "update" to the older version — and blocked if isMandatory. Only a
+      // strictly newer remote version is an update.
+      isAvailable: isNewerVersion(normalizedCurrent, config.latestVersion),
       latestVersion: config.latestVersion,
       updateUrl: config.updateUrl,
       isMandatory: config.isMandatory,

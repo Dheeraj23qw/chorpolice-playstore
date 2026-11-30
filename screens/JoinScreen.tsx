@@ -3,7 +3,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { BackHandler, KeyboardAvoidingView, ScrollView, View } from "react-native";
 import { useDispatch, useSelector } from "react-redux";
 import { AnimatePresence, MotiView } from "moti";
-import { Ionicons } from "@expo/vector-icons";
+import Ionicons from "@expo/vector-icons/Ionicons";
 
 import { LobbyBackdrop } from "@/components/LobbyScreen/LobbyBackdrop";
 import { LobbyHeader } from "@/components/LobbyScreen/LobbyHeader";

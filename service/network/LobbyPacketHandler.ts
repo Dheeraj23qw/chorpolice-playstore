@@ -29,8 +29,8 @@ import {
   sanitizeJoiningPlayer,
   checkLobbyDataChanged,
 } from "./LobbyDataHelpers";
+import { redactPlayersForRecipient } from "./playerRedaction";
 import { isLobbyPresenceToastAllowed } from "./LobbyToastVisibility";
-import { BotEngine as QuizBotEngine } from "../QuizBotEngine";
 import { logLanDebug, updateDebugMetric } from "../observability/DebugService";
 import { isNewerVersion, isValidSemver } from "@/utils/semver";
 
@@ -49,7 +49,7 @@ export type LobbyPacketDeps = {
   checkAndTriggerProfileSync: () => void;
 };
 
-const hostAppVersion = Constants.expoConfig?.version || "7.5.0";
+const hostAppVersion = Constants.expoConfig?.version || "7.7.0";
 
 export const handleLobbyPacket = (
   packet: any,
@@ -98,7 +98,11 @@ export const handleLobbyPacket = (
     if (
       clientAppVersion &&
       isValidSemver(clientAppVersion) &&
-      isNewerVersion(hostAppVersion, clientAppVersion)
+      // BUG-FIX: isNewerVersion(current, latest) is true when `latest` is newer.
+      // The old call isNewerVersion(host, client) rejected NEWER clients
+      // (telling them to "update" to the host's older version) and let older
+      // clients in. Reject only clients whose version is older than the host's.
+      isNewerVersion(clientAppVersion, hostAppVersion)
     ) {
       console.warn(
         `[Lobby] Rejecting join: client v${clientAppVersion} older than host v${hostAppVersion}`,
@@ -144,7 +148,10 @@ export const handleLobbyPacket = (
         ...joiningPlayer, 
         isBot: false,
         sessionToken,
-        deviceId: packet.deviceId,
+        // SEC-03: the client sends its device identifier inside `player`
+        // (packet.deviceId was always undefined, so binding never engaged).
+        // Identifier only — reconnect authorisation still requires the token.
+        deviceId: packet.player?.deviceId ?? packet.deviceId,
         connectionStatus: "CONNECTED"
       });
       if (!replaced) {
@@ -153,12 +160,10 @@ export const handleLobbyPacket = (
       }
       nextPlayers = replaced;
 
-      const newHumansCount = nextPlayers.filter(p => !p.isBot).length;
-      if (state.gameType === "THINK_AND_COUNT" && newHumansCount >= 2) {
-        console.log(`[Lobby] Think and Count: ${newHumansCount} humans detected. Removing all bots.`);
-        nextPlayers = nextPlayers.filter(p => !p.isBot);
-        QuizBotEngine.updateActiveBots(nextPlayers);
-      }
+      // BUG-18: a "remove all bots when 2+ humans join a quiz room" branch lived
+      // here, gated on gameType === "THINK_AND_COUNT" — a value the app never
+      // uses (quiz rooms are "QUIZ"), so it never ran. Removed as dead code;
+      // shipped behaviour (bots stay seated) is unchanged on purpose.
 
       isDataChanged = true;
       isNewJoin = true;
@@ -181,17 +186,13 @@ export const handleLobbyPacket = (
       deps.syncPlayerListLocally(nextPlayers);
       console.log(`[LAN_ORCH] [HOST] Broadcasting updated list to all clients.`);
       deps.broadcastPlayerList(nextPlayers);
-
-      const freshState = store.getState().session;
-      if (freshState.gameType === "THINK_AND_COUNT") {
-        QuizBotEngine.updateActiveBots(nextPlayers);
-      }
     } else if (sourceIp) {
       const freshState = store.getState().session;
       console.log(`[LAN_ORCH] [HOST] Re-sending current list to ${sourceIp} (no data change)`);
       sendPacketToPeer(sourceIp, {
         type: NETWORK.PLAYER_LIST_UPDATE,
-        players: freshState.players,
+        // SEC-02: only the requester's own token is included.
+        players: redactPlayersForRecipient(freshState.players, joiningPlayer.id),
         lobbyStage: freshState.lobbyStage,
       });
     }

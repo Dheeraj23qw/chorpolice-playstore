@@ -3,7 +3,7 @@ import { View, StyleSheet, Modal, ActivityIndicator, Image } from "react-native"
 import { BlurView } from "expo-blur";
 import { LinearGradient } from "expo-linear-gradient";
 import { useSelector, useDispatch } from "react-redux";
-import { Ionicons } from "@expo/vector-icons";
+import Ionicons from "@expo/vector-icons/Ionicons";
 import { MotiView, AnimatePresence } from "moti";
 
 import { Text } from "@/components/Text";
@@ -36,7 +36,11 @@ export const GlobalReconnectOverlay = () => {
     return () => clearInterval(timer);
   }, [isActive, dispatch]);
 
-  const { isHost, hostIp, localPlayerId } = useSelector((state: RootState) => state.session);
+  // PERF: mounted app-wide — select primitives, not the whole session slice,
+  // so it does not re-render on every session dispatch (every packet).
+  const isHost = useSelector((state: RootState) => state.session.isHost);
+  const hostIp = useSelector((state: RootState) => state.session.hostIp);
+  const localPlayerId = useSelector((state: RootState) => state.session.localPlayerId);
 
   // Periodic reconnection attempts for clients
   useEffect(() => {

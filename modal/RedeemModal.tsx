@@ -12,9 +12,9 @@ import {
   ScrollView,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { Ionicons } from "@expo/vector-icons";
+import Ionicons from "@expo/vector-icons/Ionicons";
 import { MotiView } from "moti";
-import { Gift, Sparkles, AlertCircle } from "lucide-react-native";
+import { Gift, Sparkles, AlertCircle } from "@/components/icons/lucide";
 import * as Haptics from "expo-haptics";
 
 import { Text } from "@/components/Text";

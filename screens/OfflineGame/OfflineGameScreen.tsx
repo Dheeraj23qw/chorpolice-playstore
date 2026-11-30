@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Image, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
+import { useDispatch } from "react-redux";
 
 import { Text } from "@/components/Text";
 import { AudioEngine } from "@/audio/audioEngine";
@@ -17,6 +18,11 @@ import { OfflineInvestigationBanner } from "./components/OfflineInvestigationBan
 import { OfflineLeaderboardModal } from "./components/OfflineLeaderboardModal";
 import { OfflineResultOverlay } from "./components/OfflineResultOverlay";
 import { CP_FLOW_TIMINGS } from "@/constants/cpFlowTimings";
+import { startQuickPlay } from "@/redux/reducers/offlineSessionSlice";
+import {
+  consumeQuickPlayStartDelta,
+  createQuickPlayMatchId,
+} from "@/features/quickPlay/quickPlay";
 
 const COUNTDOWN_STEP_MS = 1400;
 const PUBLIC_REVEAL_SETTLE_MS = 1400;
@@ -26,7 +32,24 @@ const DEALING_SPIN_MS = 2500;
 
 const OfflineGameScreen = () => {
   const router = useRouter();
+  const dispatch = useDispatch();
   const g = useOfflineChorPolice();
+  const rematchPendingRef = useRef(false);
+
+  // Quick Play timing: Start tap → first gameplay frame (dev log).
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => {
+      const delta = consumeQuickPlayStartDelta();
+      if (delta !== null) {
+        console.log(`[QuickPlay] Start → first gameplay frame: ${delta} ms`);
+      }
+    });
+    return () => cancelAnimationFrame(frame);
+  }, []);
+
+  useEffect(() => {
+    if (g.phase !== "result") rematchPendingRef.current = false;
+  }, [g.phase]);
 
   const [flippedIndices, setFlippedIndices] = useState<Set<number>>(new Set());
   const [showScores, setShowScores] = useState(false);
@@ -149,8 +172,22 @@ const OfflineGameScreen = () => {
 
   const handlePlayAgain = useCallback(() => {
     AudioEngine.play("select", "ui");
-    g.resetGame();
-  }, [g.resetGame]);
+    if (!g.isQuickPlay) {
+      g.resetGame();
+      return;
+    }
+    // Rematch: one tap, same saved name and bots, a brand-new match id. The
+    // engine fully resets (roles, scores, round, timers) when the id changes.
+    if (rematchPendingRef.current) return;
+    rematchPendingRef.current = true;
+    dispatch(
+      startQuickPlay({
+        players: g.players,
+        matchId: createQuickPlayMatchId(),
+        totalRounds: g.totalRounds,
+      }),
+    );
+  }, [dispatch, g.isQuickPlay, g.players, g.resetGame, g.totalRounds]);
 
   const handleBack = useCallback(() => {
     AudioEngine.play("select", "ui");
@@ -191,16 +228,20 @@ const OfflineGameScreen = () => {
     if (g.phase === "investigation_shuffle") return "Shuffling targets...";
     if (g.phase === "police_turn") {
       const policeName = g.players[g.policeIndex ?? 0]?.name || "Police";
-      return `${policeName}, find the Thief!`;
+      return g.canHumanGuess
+        ? `${policeName}, find the Thief!`
+        : `${policeName} is investigating...`;
     }
     return "Round Complete!";
-  }, [g.phase, g.players, g.policeIndex]);
+  }, [g.phase, g.players, g.policeIndex, g.canHumanGuess]);
 
   const hasRoundStarted = g.phase !== "idle";
   const policeName = g.players[g.policeIndex ?? 0]?.name || "Police";
   const investigationMessage =
     g.phase === "police_turn" || g.phase === "investigation_shuffle"
-      ? `${policeName}, catch the Thief and stay away from Joker`
+      ? g.canHumanGuess
+        ? `${policeName}, catch the Thief and stay away from Joker`
+        : `${policeName} (bot) is hunting the Thief. Watch the cards!`
       : null;
 
   return (
@@ -233,7 +274,7 @@ const OfflineGameScreen = () => {
               </View>
             </View>
 
-            {!hasRoundStarted && (
+            {!hasRoundStarted && !g.isQuickPlay && (
               <View className="mb-9">
                 <PlayButton
                   disabled={false}
@@ -269,6 +310,7 @@ const OfflineGameScreen = () => {
                 mysteryRevealStep={g.mysteryRevealStep}
                 countdown={countdown}
                 onInvestigationClick={handleInvestigationClick}
+                canGuess={g.canHumanGuess}
               />
             </View>
           </View>
@@ -316,6 +358,7 @@ const OfflineGameScreen = () => {
         totalScores={g.scores}
         onNextRound={handleNextRound}
         onPlayAgain={handlePlayAgain}
+        playAgainLabel={g.isQuickPlay ? "Rematch" : "Play Again"}
       />
 
       <OfflineRulesModal

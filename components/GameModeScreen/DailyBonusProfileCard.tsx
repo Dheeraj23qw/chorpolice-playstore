@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { View, TouchableOpacity, Image, StyleSheet, Platform, Pressable, TextInput } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
-import { Zap, Lock, Coins } from "lucide-react-native";
+import { Zap, Lock, Coins } from "@/components/icons/lucide";
 import { useRouter } from "expo-router";
 
 import { Text } from "@/components/Text";
@@ -11,7 +11,7 @@ import { loadAvatar, saveAvatar, loadUsername, saveUsername, loadAvatarId } from
 import { playerImages } from "@/constants/playerData";
 import { useEarnLogic } from "@/hooks/useEarnLogic";
 import * as Haptics from "expo-haptics";
-import { Ionicons } from "@expo/vector-icons";
+import Ionicons from "@expo/vector-icons/Ionicons";
 import Animated, {
   useSharedValue,
   useAnimatedStyle,

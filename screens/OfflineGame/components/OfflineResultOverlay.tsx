@@ -15,6 +15,7 @@ interface OfflineResultOverlayProps {
   totalScores: number[];
   onNextRound: () => void;
   onPlayAgain: () => void;
+  playAgainLabel?: string;
 }
 
 const OfflineResultOverlayComponent: React.FC<OfflineResultOverlayProps> = ({
@@ -27,6 +28,7 @@ const OfflineResultOverlayComponent: React.FC<OfflineResultOverlayProps> = ({
   totalScores,
   onNextRound,
   onPlayAgain,
+  playAgainLabel = "Play Again",
 }) => {
   const isFinalRound = useMemo(() => currentRound === totalRounds, [currentRound, totalRounds]);
 
@@ -101,7 +103,7 @@ const OfflineResultOverlayComponent: React.FC<OfflineResultOverlayProps> = ({
                   className="mr-3 h-16 flex-1 items-center justify-center rounded-2xl border border-white/15 bg-white/10"
                 >
                   <Text className="font-main-bold text-lg text-white">
-                    Play Again
+                    {playAgainLabel}
                   </Text>
                 </TouchableOpacity>
 

@@ -12,7 +12,7 @@ import { LinearGradient } from "expo-linear-gradient";
 
 import { Text } from "@/components/Text";
 import { RootState, AppDispatch } from "@/redux/store";
-import { updateOfflinePlayer } from "@/redux/reducers/offlineSessionSlice";
+import { setOfflineMode, updateOfflinePlayer } from "@/redux/reducers/offlineSessionSlice";
 import OfflineRoundSelector from "./components/OfflineRoundSelector";
 import { toast } from "@/components/feedback/toast";
 import { AudioEngine } from "@/audio/audioEngine";
@@ -125,6 +125,7 @@ const OfflineSetupScreen = () => {
     }
 
     setShowConfirmModal(false);
+    dispatch(setOfflineMode("pass_and_play"));
     router.push("/offline-game");
   }, [players, dispatch, router]);
 

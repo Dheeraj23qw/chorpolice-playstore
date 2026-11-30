@@ -1,4 +1,4 @@
-import { CardDealPreset } from "@/redux/reducers/sessionSlice";
+import type { CardDealPreset } from "@/redux/reducers/sessionSlice";
 
 export type DealingStage = "idle" | "spin" | "fade" | "reveal";
 

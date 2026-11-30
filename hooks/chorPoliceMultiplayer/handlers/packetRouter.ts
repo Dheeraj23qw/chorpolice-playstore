@@ -15,8 +15,9 @@ export const routePacket = (packet: any, sourceIp: string | undefined, context: 
   }
 
   if (!_isHost && sourceIp) {
-    // @ts-ignore - reaching into refs for side effect
-    context.refs.lastHostSignalAtRef = Date.now();
+    // BUG-FIX: previously replaced the ref object itself with a number, so
+    // lastHostSignalAtRef.current was never updated.
+    (context.refs.lastHostSignalAtRef as { current: number }).current = Date.now();
   }
 
   switch (packet.type) {

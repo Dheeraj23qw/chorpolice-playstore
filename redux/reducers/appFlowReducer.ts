@@ -11,8 +11,11 @@ interface AppFlowState {
   phase: AppPhase;
 }
 
+// STARTUP: the app opens straight to Home. The old SPLASH → (ONBOARDING) →
+// 2.5 s delay → VIDEO → HOME chain added ~5–10 s before the first usable
+// screen. The other phases remain only for the dev-only onboarding toggle.
 const initialState: AppFlowState = {
-  phase: "SPLASH",
+  phase: "HOME",
 };
 
 const appFlowSlice = createSlice({

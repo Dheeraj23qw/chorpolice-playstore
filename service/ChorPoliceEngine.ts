@@ -13,6 +13,13 @@ import {
   CARD_DEAL_PRESETS,
 } from "@/redux/reducers/sessionSlice";
 import { selectIsReconnectActive } from "@/redux/reducers/reconnectSlice";
+import { isAuthorizedPoliceGuess } from "./cpGuessAuthorization";
+import { publicPlayerView } from "./network/playerRedaction";
+import {
+  assignRoles,
+  buildInvestigationTargets,
+  roundPointMap,
+} from "./chorPoliceRules";
 
 /**
  * --- CHOR POLICE ENGINE (Multiplayer) ---
@@ -47,6 +54,13 @@ interface CPPlayer {
   isBot?: boolean;
 }
 
+export interface RoundOutcome {
+  round: number;
+  correct: boolean;
+  guessedRole: string;
+  roles: Array<{ playerId: string; playerName: string; role: string }>;
+}
+
 interface CPScoreEntry {
   id: string;
   name: string;
@@ -65,6 +79,46 @@ const dispatch = (action: any) => {
       console.warn("[CPEngine] Redux dispatch failed:", e);
     }
   }
+};
+
+// ── Reconnect pause queue ──
+// BUG-FIX (P1): gameplay packets that arrived while a reconnect overlay was
+// active were DROPPED (despite being logged as "deferred"). A police guess or
+// bot action landing in that window was lost forever and the round could never
+// finish. They are now queued and replayed, in order, once the reconnect
+// resolves — unless the match was dismissed in the meantime.
+const MAX_DEFERRED_PACKETS = 64;
+const deferredPackets: Array<{ packet: any; sourceIp?: string; matchId: string | null }> = [];
+let unsubscribeResume: (() => void) | null = null;
+
+const clearDeferredPackets = () => {
+  deferredPackets.length = 0;
+  if (unsubscribeResume) {
+    unsubscribeResume();
+    unsubscribeResume = null;
+  }
+};
+
+const deferUntilReconnectResolves = (packet: any, sourceIp?: string) => {
+  if (deferredPackets.length >= MAX_DEFERRED_PACKETS) deferredPackets.shift();
+  deferredPackets.push({ packet, sourceIp, matchId: ChorPoliceEngine.state.matchId });
+  if (unsubscribeResume) return;
+  unsubscribeResume = store.subscribe(() => {
+    if (selectIsReconnectActive(store.getState())) return;
+    const queued = deferredPackets.splice(0);
+    clearDeferredPackets();
+    const phase = store.getState().session.gamePhase;
+    if (phase === "idle" || ChorPoliceEngine.state.players.length === 0) return; // match dismissed
+    queued.forEach(({ packet: p, sourceIp: ip, matchId }) => {
+      if (matchId !== ChorPoliceEngine.state.matchId) return;
+      ChorPoliceEngine.processMultiplayer(p, ip);
+    });
+  });
+};
+
+const isChorPoliceSync = (packet: any): boolean => {
+  const gameType = packet?.gameType ?? store.getState().session.gameType;
+  return gameType !== "QUIZ";
 };
 
 export const ChorPoliceEngine = {
@@ -90,20 +144,33 @@ export const ChorPoliceEngine = {
       playerIndex: number | null;
     }>,
     selectedTargetId: null as string | null,
+    /** Per-round outcomes for end-of-match awards (same on every device). */
+    roundHistory: [] as RoundOutcome[],
   },
 
   /* ─── IGameEngine: canHandle ─── */
   canHandle: (type: string): boolean => {
-    return type.startsWith("CP_");
+    // BUG-FIX (P0): SYNC_STATE does not start with "CP_", so the host's
+    // post-reconnect state sync never reached handleSyncState().
+    return type.startsWith("CP_") || type === NETWORK.SYNC_STATE;
   },
 
   /* ─── IGameEngine: processMultiplayer ─── */
   processMultiplayer: (packet: any, _sourceIp?: string): void => {
-    // 🔥 PAUSE GUARD: Block all gameplay processing while reconnect is active
+    if (packet.type === NETWORK.SYNC_STATE) {
+      // Authoritative host snapshot — never paused; ignore quiz-match syncs.
+      if (!isChorPoliceSync(packet)) return;
+      console.log(`🎭 [CPEngine] 🔄 Received SYNC_STATE from host`);
+      ChorPoliceEngine.handleSyncState(packet);
+      return;
+    }
+
+    // 🔥 PAUSE GUARD: hold gameplay processing while reconnect is active
     if (selectIsReconnectActive(store.getState())) {
       console.log(
         `[CPEngine] ⏸️ Packet ${packet.type} deferred (reconnect active)`,
       );
+      deferUntilReconnectResolves(packet, _sourceIp);
       return;
     }
 
@@ -127,6 +194,23 @@ export const ChorPoliceEngine = {
         break;
 
       case CP.POLICE_GUESS:
+        // SEC-04: only the police seat's own connection may guess. The police
+        // seat comes from this engine's authoritative role assignment and the
+        // sender from the host's connection→player binding; packet.playerId
+        // (client-supplied) is deliberately ignored.
+        if (
+          !isAuthorizedPoliceGuess({
+            sourceIp: _sourceIp,
+            policePlayerId:
+              ChorPoliceEngine.state.players[ChorPoliceEngine.state.policeIndex]?.id,
+            resolveSender: (ip) => PacketRouter.resolveSender(ip),
+          })
+        ) {
+          console.warn(
+            `🛡️ [CPEngine] Rejected POLICE_GUESS from non-police connection ${_sourceIp}`,
+          );
+          break;
+        }
         if (packet.targetId) {
           console.log(
             `🎭 [CPEngine] 🎯 POLICE_GUESS received — ID: ${packet.targetId}, MysteryIndex: ${packet.mysteryIndex}`,
@@ -272,6 +356,21 @@ export const ChorPoliceEngine = {
         break;
 
       case CP.ROUND_RESULT:
+        if (
+          Array.isArray(packet.allRoles) &&
+          !ChorPoliceEngine.state.roundHistory.some((r) => r.round === packet.round)
+        ) {
+          ChorPoliceEngine.state.roundHistory.push({
+            round: packet.round,
+            correct: !!packet.correct,
+            guessedRole: String(packet.guessedRole ?? ""),
+            roles: packet.allRoles.map((e: any) => ({
+              playerId: String(e.playerId),
+              playerName: String(e.playerName ?? ""),
+              role: String(e.role),
+            })),
+          });
+        }
         ChorPoliceEngine.state.isRoundActive = false;
         ChorPoliceEngine.state.currentRound =
           (packet.round ?? ChorPoliceEngine.state.currentRound) + 1;
@@ -316,11 +415,6 @@ export const ChorPoliceEngine = {
             dispatch(setGamePhase("final_result"));
           }
         }
-        break;
-
-      case NETWORK.SYNC_STATE:
-        console.log(`🎭 [CPEngine] 🔄 Received SYNC_STATE from host`);
-        ChorPoliceEngine.handleSyncState(packet);
         break;
 
       default: {
@@ -396,6 +490,9 @@ export const ChorPoliceEngine = {
     if (scores) {
       ChorPoliceEngine.state.scores = scores;
     }
+    if (packet.matchId && !ChorPoliceEngine.state.matchId) {
+      ChorPoliceEngine.state.matchId = packet.matchId;
+    }
 
     // Derive myRole from the synced roles array
     const localId = store.getState().session.localPlayerId;
@@ -420,7 +517,7 @@ export const ChorPoliceEngine = {
         advisorIndex: ChorPoliceEngine.state.advisorIndex,
       }),
     );
-    dispatch(setGamePhase(gamePhase));
+    if (gamePhase) dispatch(setGamePhase(gamePhase));
     if (ChorPoliceEngine.state.matchId) {
       dispatch(
         initMatchEconomy({
@@ -454,7 +551,9 @@ export const ChorPoliceEngine = {
     PacketRouter.broadcast({
       type: "NETWORK_BOT_REPLACED",
       playerId,
-      player,
+      // SEC-02: never broadcast the stored seat object (it carries the
+      // departing player's sessionToken/deviceId).
+      player: publicPlayerView(player),
     });
 
     // Sync Redux
@@ -568,54 +667,11 @@ export const ChorPoliceEngine = {
 
     // FIX BUG-8: was a deterministic LCG — same seed = same roles every game.
     // Host is authoritative and broadcasts the result, so Math.random() is correct.
-    const ROLES: Role[] = ["King", "Police", "Thief", "Advisor"];
-    const OTHER_ROLES: Role[] = ["King", "Thief", "Advisor"];
-    const shuffle = (arr: Role[]) => {
-      for (let i = arr.length - 1; i > 0; i--) {
-        const j = Math.floor(Math.random() * (i + 1));
-        [arr[i], arr[j]] = [arr[j], arr[i]];
-      }
-      return arr;
-    };
-    let shuffled: Role[] = shuffle([...ROLES]);
-    console.log(`🎭 [CPEngine]   Initial Roles: [${shuffled.join(", ")}]`);
-
-    // Single-player rule (1 human, 3 bots): the human is Police EXACTLY 50% of
-    // the time. On the other 50%, the human gets one of King/Thief/Advisor and a
-    // random bot is Police (human can never roll Police on the miss branch).
-    const humanIndices = players.reduce<number[]>(
-      (acc, p, i) => (!p.isBot ? [...acc, i] : acc),
-      [],
-    );
-    if (humanIndices.length === 1) {
-      const humanIndex = humanIndices[0];
-      const isHumanPolice = Math.random() < 0.5;
-      if (isHumanPolice) {
-        shuffled = shuffle([...OTHER_ROLES]);
-        shuffled.splice(humanIndex, 0, "Police");
-        console.log(
-          `🎭 [CPEngine] 🎲 Single-player: Human is Police (50% hit)`,
-        );
-      } else {
-        const humanRole =
-          OTHER_ROLES[Math.floor(Math.random() * OTHER_ROLES.length)];
-        const remaining = OTHER_ROLES.filter((r) => r !== humanRole);
-        shuffled = shuffle([...remaining]);
-        shuffled.splice(humanIndex, 0, humanRole);
-        const botIndices = players.reduce<number[]>(
-          (acc, p, i) => (p.isBot ? [...acc, i] : acc),
-          [],
-        );
-        shuffled.splice(
-          botIndices[Math.floor(Math.random() * botIndices.length)],
-          0,
-          "Police",
-        );
-        console.log(
-          `🎭 [CPEngine] 🎲 Single-player: Human is ${humanRole}, Police went to a bot (50% miss)`,
-        );
-      }
-    }
+    // Shared rules (service/chorPoliceRules.ts): uniform shuffle, except the
+    // single-player rule (1 human, 3 bots) where the human is Police EXACTLY 50%
+    // of the time and otherwise a random bot is Police.
+    const shuffled: Role[] = assignRoles(players.map((p) => !!p.isBot));
+    console.log(`🎭 [CPEngine]   Roles: [${shuffled.join(", ")}]`);
 
     try {
       console.log("[CP_START] startRound: before role shuffle");
@@ -775,9 +831,7 @@ export const ChorPoliceEngine = {
     // Scoring logic:
     // If Correct: King 1000, Advisor 800, Police 500, Thief 0
     // If Wrong (Advisor or Joker): King 1000, Advisor 800, Police 0, Thief 500
-    const pointMap: Record<Role, number> = correct
-      ? { King: 1000, Advisor: 800, Police: 500, Thief: 0 }
-      : { King: 1000, Advisor: 800, Police: 0, Thief: 500 };
+    const pointMap: Record<Role, number> = roundPointMap(correct);
 
     // Apply scores
     players.forEach((player, index) => {
@@ -873,36 +927,13 @@ export const ChorPoliceEngine = {
 
   generateInvestigationTargets: () => {
     const { thiefIndex, advisorIndex } = ChorPoliceEngine.state;
-    const targets: Array<{
-      id: string;
-      type: "THIEF" | "ADVISOR" | "JOKER";
-      role: string;
-      playerIndex: number | null;
-    }> = [
-      {
-        id: "target_thief",
-        role: "Thief",
-        type: "THIEF",
-        playerIndex: thiefIndex,
-      },
-      {
-        id: "target_advisor",
-        role: "Advisor",
-        type: "ADVISOR",
-        playerIndex: advisorIndex,
-      },
-      { id: "target_joker", role: "Joker", type: "JOKER", playerIndex: null },
-    ];
-    // Shuffle the 3 targets so Thief isn't always at the same relative spot
-    for (let i = targets.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [targets[i], targets[j]] = [targets[j], targets[i]];
-    }
-    return targets;
+    // Thief, Advisor and a fake Joker, shuffled (shared rules).
+    return buildInvestigationTargets(thiefIndex, advisorIndex);
   },
 
   reset: (): void => {
     console.log("🧹 [CPEngine] Full state reset.");
+    clearDeferredPackets();
     ChorPoliceEngine.state.players = [];
     ChorPoliceEngine.state.roles = [];
     ChorPoliceEngine.state.currentRound = 1;
@@ -917,6 +948,7 @@ export const ChorPoliceEngine = {
     ChorPoliceEngine.state.isRoundActive = false;
     ChorPoliceEngine.state.investigationTargets = [];
     ChorPoliceEngine.state.selectedTargetId = null;
+    ChorPoliceEngine.state.roundHistory = [];
   },
 };
 

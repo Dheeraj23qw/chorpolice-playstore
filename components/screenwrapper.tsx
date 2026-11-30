@@ -1,6 +1,6 @@
 import React, { ReactNode } from "react";
 import { View, TouchableOpacity } from "react-native";
-import { ChevronLeft } from "lucide-react-native";
+import { ChevronLeft } from "@/components/icons/lucide";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import { Text } from "./Text";

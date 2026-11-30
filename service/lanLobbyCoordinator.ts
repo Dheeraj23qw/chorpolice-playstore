@@ -6,6 +6,7 @@
  *  - HostIpDetector: async IP detection loop
  *  - LobbyDataHelpers: sanitization & join packet building
  */
+import { Buffer } from "buffer";
 import { NETWORK } from "@/constants/Networking";
 import { toast } from "@/components/feedback/toast";
 import {
@@ -23,10 +24,10 @@ import store from "@/redux/store";
 import { createInitialLobbyPlayers } from "@/utils/lobbyPlayers";
 import { normalizePeerIp } from "./network/normalizePeerIp";
 import {
-  broadcastPacket,
   clearAllListeners,
   handleIncomingPacket,
   sendPacketToHost,
+  sendPacketToPeer,
   setSessionHostIp,
   startHeartbeat,
   subscribeToPackets,
@@ -37,6 +38,7 @@ import { HeartbeatService } from "./network/HeartbeatService";
 import { GameSessionTransport } from "./network/GameSessionTransport";
 import { logLanDebug, updateDebugMetric } from "./observability/DebugService";
 import { buildJoinPacket } from "./network/LobbyDataHelpers";
+import { redactPlayersForRecipient } from "./network/playerRedaction";
 import {
   handleLobbyPacket,
   LobbyPacketDeps,
@@ -56,6 +58,40 @@ const botAnnouncementTimers: ReturnType<typeof setTimeout>[] = [];
 let lobbyAnnouncementGeneration = 0;
 
 // ── Helpers ──
+
+// 🔥 SELF-HEALING BROADCAST: Host periodically sends the authoritative list to
+// all clients so a missed JOIN/UPDATE packet eventually converges.
+// BUG-FIX (P2): this was an anonymous setInterval created on every
+// initHostLobby() call — never stored, so intervals stacked across re-hosts,
+// it self-cancelled if hosting started >3s after init (permission prompts),
+// and it kept broadcasting every 3s for the whole match.
+let periodicListBroadcast: ReturnType<typeof setInterval> | null = null;
+
+const stopPeriodicListBroadcast = () => {
+  if (periodicListBroadcast) {
+    clearInterval(periodicListBroadcast);
+    periodicListBroadcast = null;
+  }
+};
+
+const startPeriodicListBroadcast = () => {
+  stopPeriodicListBroadcast();
+  periodicListBroadcast = setInterval(() => {
+    const s = store.getState().session;
+    if (!s.isHost || s.connectionStatus !== "HOSTING") {
+      stopPeriodicListBroadcast();
+      return;
+    }
+    if (s.gamePhase !== "idle") return; // lobby-only; matches use SYNC_STATE
+    if (__DEV__) {
+      console.log(
+        `[LAN_ORCH] [HOST] Periodic heartbeat sync (players=${s.players.length})`,
+      );
+    }
+    broadcastPlayerList(s.players);
+  }, 3000);
+};
+
 const clearJoinAttempts = () => {
   if (joinRetryInterval) {
     clearInterval(joinRetryInterval);
@@ -67,15 +103,29 @@ const clearJoinAttempts = () => {
   }
 };
 
-const broadcastPlayerList = (players: SessionPlayer[]) => {
-  broadcastPacket(
-    {
+/**
+ * Host → every connected client: authoritative player list.
+ * SEC-02: sent PER PEER so each client receives only its own seat's
+ * sessionToken (and no deviceIds). A broadcast used to hand every client every
+ * other player's reconnect token.
+ */
+export const sendPlayerListToClients = (
+  players: SessionPlayer[],
+  lobbyStage = store.getState().session.lobbyStage,
+) => {
+  const snapshot = GameSessionTransport.getSnapshot();
+  if (!snapshot.isHost || GameSessionTransport.isClosing) return;
+  snapshot.clientIps.forEach((ip) => {
+    sendPacketToPeer(ip, {
       type: NETWORK.PLAYER_LIST_UPDATE,
-      players,
-      lobbyStage: store.getState().session.lobbyStage,
-    },
-    { processLocally: false },
-  );
+      players: redactPlayersForRecipient(players, GameSessionTransport.getPlayerIdByIp(ip)),
+      lobbyStage,
+    });
+  });
+};
+
+const broadcastPlayerList = (players: SessionPlayer[]) => {
+  sendPlayerListToClients(players);
 };
 
 const syncPlayerListLocally = (players: SessionPlayer[]) => {
@@ -139,6 +189,7 @@ const stopCoordinator = async () => {
 
   stopCoordinatorPromise = (async () => {
     clearJoinAttempts();
+    stopPeriodicListBroadcast();
     pendingHostLobbyPromise = null;
     pendingProfileSync = false;
     lobbyAnnouncementGeneration += 1;
@@ -237,19 +288,6 @@ export const initHostLobby = async ({
     );
   }
 
-  // 🔥 SELF-HEALING BROADCAST: Host periodically sends authoritative list to all clients
-  // This ensures that even if a JOIN or UPDATE packet was missed, the client eventually syncs.
-  const periodicBroadcast = setInterval(() => {
-    const s = store.getState().session;
-    if (!s.isHost || s.connectionStatus !== "HOSTING") {
-      clearInterval(periodicBroadcast);
-      return;
-    }
-    console.log(
-      `[LAN_ORCH] [HOST] Periodic heartbeat sync (players=${s.players.length})`,
-    );
-    broadcastPlayerList(s.players);
-  }, 3000);
 };
 
 export const hostLanLobby = async ({
@@ -300,6 +338,7 @@ export const hostLanLobby = async ({
     });
 
     startHeartbeat(true);
+    startPeriodicListBroadcast();
     return {
       hostIp: null,
       players: store.getState().session.players,
@@ -386,8 +425,13 @@ export const joinLanLobby = async ({
           try {
             const raw = Buffer.isBuffer(data) ? data : Buffer.from(data);
             buffer = Buffer.concat([buffer, raw]);
-            const [packets, remaining] = extractFrames(buffer);
+            const [packets, remaining, overflow] = extractFrames(buffer);
             buffer = remaining;
+            if (overflow) {
+              cleanup();
+              reject(new Error("FRAME_OVERFLOW"));
+              return;
+            }
 
             for (const env of packets) {
               if (env.packet?.type === NETWORK.PONG) {
@@ -501,7 +545,12 @@ export const joinLanLobby = async ({
   store.dispatch(
     configureSessionState({ isHost: false, localPlayerId, gameType }),
   );
-  store.dispatch(setLocalSessionIdentity({ localPlayerId: name, avatarId }));
+  // BUG-FIX (P1): this used to pass `localPlayerId: name`, overwriting the
+  // persistent unique player ID with the display name. Two clients with the
+  // same name (e.g. default "User") then collided on the host, the join-retry
+  // "already in list" check never matched the original ID, and the corrupted ID
+  // survived clearSession() for the rest of the app run.
+  store.dispatch(setLocalSessionIdentity({ name, avatarId }));
   store.dispatch(
     setSessionNetworkInfo({
       hostIp: connectedIp,

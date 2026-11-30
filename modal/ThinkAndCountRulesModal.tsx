@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { Modal, Pressable, View, ScrollView, Dimensions, StyleSheet } from "react-native";
-import { Ionicons } from "@expo/vector-icons";
+import Ionicons from "@expo/vector-icons/Ionicons";
 import { BlurView } from "expo-blur";
 import { MotiView, AnimatePresence } from "moti";
 import { LinearGradient } from "expo-linear-gradient";

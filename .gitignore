@@ -65,3 +65,6 @@ chor-police-playstore-*.json
 graphify-out/
 graphify/
 AGENTS.md
+
+# EAS local signing credentials (contains keystore passwords) — never commit
+credentials.json

@@ -2,7 +2,7 @@ import React, { useCallback } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import { useDispatch, useSelector } from "react-redux";
 import { LinearGradient } from "expo-linear-gradient";
-import { Ionicons } from "@expo/vector-icons";
+import Ionicons from "@expo/vector-icons/Ionicons";
 
 import { AppDispatch, RootState } from "@/redux/store";
 import { setTotalRounds } from "@/redux/reducers/offlineSessionSlice";

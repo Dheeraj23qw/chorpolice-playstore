@@ -5,7 +5,7 @@ import QRCode from "react-native-qrcode-svg";
 import { CameraView, useCameraPermissions } from "expo-camera";
 import { BlurView } from "expo-blur";
 import { MotiText, MotiView } from "moti";
-import { Ionicons } from "@expo/vector-icons";
+import Ionicons from "@expo/vector-icons/Ionicons";
 
 import { Text } from "@/components/Text";
 import { LanDebugPanel } from "@/components/LobbyScreen/LanDebugPanel";

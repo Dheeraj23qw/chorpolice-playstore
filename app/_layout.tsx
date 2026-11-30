@@ -20,7 +20,6 @@ import NotificationController from "@/components/NotificationController";
 import { GlobalReconnectOverlay } from "@/components/multiplayer/GlobalReconnectOverlay";
 
 import { GlobalErrorBoundary } from "@/components/GlobalErrorBoundary";
-import { PremiumSplashCard } from "@/components/PremiumSplashCard";
 import { UpdateProvider } from "@/hooks/useOTAUpdate";
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
@@ -106,15 +105,10 @@ export default function RootLayout() {
     }
   }, [fontsLoaded, fontError]);
 
+  // STARTUP: bundled fonts load in milliseconds; keep the native splash up for
+  // that moment instead of mounting an animated (2.5 s) JS splash card.
   if (!fontsLoaded && !fontError) {
-    return (
-      <View className="flex-1 bg-black" onLayout={onLayoutRootView}>
-        <StatusBar hidden />
-        <PremiumSplashCard
-          source={require("../assets/modalImages/intro.webp")}
-        />
-      </View>
-    );
+    return null;
   }
 
   return (

@@ -4,8 +4,8 @@ import React, { useState } from "react";
 import { Pressable, View, Modal } from "react-native";
 import QRCode from "react-native-qrcode-svg";
 import * as Haptics from "expo-haptics";
-import { Ionicons } from "@expo/vector-icons";
-import { Users, QrCode } from "lucide-react-native";
+import Ionicons from "@expo/vector-icons/Ionicons";
+import { Users, QrCode } from "@/components/icons/lucide";
 
 import { Text } from "@/components/Text";
 import { LobbyState } from "./types";

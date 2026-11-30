@@ -21,6 +21,7 @@ import { useSpinWheel } from "@/features/SpinWheel/useSpinWheel";
 import { SpinToWinCard } from "@/components/EarnScreen/SpinToWinCard";
 import SpinToWinModal from "@/modal/SpinToWinModal";
 import SpinLiveBanner from "@/components/GameModeScreen/SpinLiveBanner";
+import QuickPlayCard from "@/components/GameModeScreen/QuickPlayCard";
 import CharacterDrawer from "@/components/CharacterDrawer/CharacterDrawer";
 import { useCharacterDrawer } from "@/hooks/useCharacterDrawer";
 import { BotEngine } from "@/service/QuizBotEngine";
@@ -98,6 +99,11 @@ const GameModeScreen: React.FC = () => {
           ) : (
             <DailyBonusProfileCard />
           )}
+        </View>
+
+        {/* Quick Play: instant offline match vs 3 bots */}
+        <View className="px-5 mb-4">
+          <QuickPlayCard />
         </View>
 
         {/* Game List */}

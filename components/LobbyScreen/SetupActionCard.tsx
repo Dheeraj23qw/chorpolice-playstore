@@ -3,8 +3,8 @@ import { MotiView } from "moti";
 import React from "react";
 import { ActivityIndicator, Pressable, View } from "react-native";
 import * as Haptics from "expo-haptics";
-import { Ionicons } from "@expo/vector-icons";
-import { Users, Share2 } from "lucide-react-native";
+import Ionicons from "@expo/vector-icons/Ionicons";
+import { Users, Share2 } from "@/components/icons/lucide";
 
 import { Text } from "@/components/Text";
 import { rf } from "@/utils/responsive";

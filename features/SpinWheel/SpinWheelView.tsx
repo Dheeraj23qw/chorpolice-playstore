@@ -1,7 +1,7 @@
 import React, { memo } from "react";
 import { View, Image } from "react-native";
 import Animated, { useAnimatedStyle } from "react-native-reanimated";
-import { Trophy } from "lucide-react-native";
+import { Trophy } from "@/components/icons/lucide";
 import { Text } from "@/components/Text";
 import { rf } from "@/utils/responsive";
 import { SpinWheelViewProps } from "./types";

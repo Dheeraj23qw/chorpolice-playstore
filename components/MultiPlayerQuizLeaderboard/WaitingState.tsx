@@ -9,7 +9,7 @@ import Animated, {
   Easing,
   withSequence,
 } from "react-native-reanimated";
-import { Ionicons } from "@expo/vector-icons";
+import Ionicons from "@expo/vector-icons/Ionicons";
 import { Text } from "@/components/Text";
 import { rf } from "@/utils/responsive";
 

@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { View, Pressable } from "react-native";
 import { MotiView, AnimatePresence } from "moti";
-import { Ionicons } from "@expo/vector-icons";
+import Ionicons from "@expo/vector-icons/Ionicons";
 
 import { Text } from "@/components/Text";
 import { PlayerListItem } from "./PlayerListItem";

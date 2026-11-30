@@ -1,7 +1,7 @@
 import React from "react";
 import { View, Image, TouchableOpacity, Platform } from "react-native";
 import { Text } from "@/components/Text";
-import * as LucideIcons from "lucide-react-native";
+import * as LucideIcons from "@/components/icons/lucide";
 import Animated, { 
   useSharedValue, 
   useAnimatedStyle, 

@@ -1,7 +1,7 @@
-import React, { useEffect, useRef } from "react";
+import React, { useEffect, useMemo, useRef } from "react";
 import { ScrollView, StyleSheet, View, TouchableOpacity } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { Ionicons } from "@expo/vector-icons";
+import Ionicons from "@expo/vector-icons/Ionicons";
 import { BlurView } from "expo-blur";
 import Animated, {
   useSharedValue,
@@ -20,6 +20,7 @@ import { Text } from "@/components/Text";
 
 import { useDealingStage } from "./hooks/useDealingStage";
 import { useMysteryShuffle } from "./hooks/useMysteryShuffle";
+import { buildShufflePlan } from "./utils/shellGame";
 import { GamePlaySectionProps } from "./types";
 import { CardGrid } from "./components/CardGrid";
 import { InvestigationBoard } from "./components/InvestigationBoard";
@@ -51,11 +52,14 @@ export const GamePlaySection: React.FC<GamePlaySectionProps> = ({
 }) => {
   const dealingStage = useDealingStage(gamePhase, round);
 
-  const mysteryShuffleStep = useMysteryShuffle(
-    gamePhase,
-    round,
-    investigationTargets.length,
+  // Shell game: deterministic per round + host target order → identical on
+  // every phone (see utils/shellGame.ts).
+  const targetKey = investigationTargets.map((t) => t.id).join(",");
+  const shufflePlan = useMemo(
+    () => buildShufflePlan(round, targetKey.split(",")),
+    [round, targetKey],
   );
+  const { mysteryShuffleStep, isPeeking } = useMysteryShuffle(gamePhase, shufflePlan);
 
   const isInvestigation =
     (gamePhase === "police_turn" ||
@@ -249,6 +253,8 @@ export const GamePlaySection: React.FC<GamePlaySectionProps> = ({
                 clickedCards={clickedCards}
                 mysteryShuffleStep={mysteryShuffleStep}
                 mysteryRevealStep={mysteryRevealStep}
+                plan={shufflePlan}
+                isPeeking={isPeeking}
                 handleCardClick={handleCardClick}
                 localPlayerIndex={localPlayerIndex}
               />

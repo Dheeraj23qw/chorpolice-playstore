@@ -12,7 +12,7 @@ import {
   TrendingUp,
   Activity,
   Star,
-} from "lucide-react-native";
+} from "@/components/icons/lucide";
 import { useSelector } from "react-redux";
 import { usePlayerLevel } from "@/service/usePlayerLevel";
 import { selectUserQuizStats } from "@/features/gameStats/gameStatsSelector";

@@ -1,6 +1,6 @@
 import React, { memo, useState } from "react";
 import { Pressable, View, StyleSheet } from "react-native";
-import { Ionicons } from "@expo/vector-icons";
+import Ionicons from "@expo/vector-icons/Ionicons";
 import { hp, wp, rf } from "@/utils/responsive";
 import { Text } from "@/components/Text";
 import { BlurView } from "expo-blur";

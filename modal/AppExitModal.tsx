@@ -2,7 +2,7 @@ import React, { useEffect, useRef } from "react";
 import { Modal, View, Pressable } from "react-native";
 import { BlurView } from "expo-blur";
 import { Text } from "@/components/Text";
-import { Ionicons } from "@expo/vector-icons";
+import Ionicons from "@expo/vector-icons/Ionicons";
 import { MotiView, MotiText } from "moti";
 import * as Haptics from "expo-haptics";
 import { useDispatch } from "react-redux";

@@ -10,7 +10,7 @@ import {
   SafeAreaView,
   useSafeAreaInsets,
 } from "react-native-safe-area-context";
-import { Ionicons } from "@expo/vector-icons";
+import Ionicons from "@expo/vector-icons/Ionicons";
 import { BlurView } from "expo-blur";
 import Animated, {
   useSharedValue,
@@ -37,6 +37,12 @@ import CustomRatingModal from "@/modal/RatingModal";
 import { hasRatingCompleted, markRatingCompleted, incrementDismissCount } from "@/hooks/useRatingPrompt";
 import { handleShare } from "@/utils/share";
 
+import { computeMatchAwards } from "@/service/matchAwards";
+import { MatchAwards } from "../components/MatchAwards";
+import { Pressable } from "react-native";
+import { MotiView } from "moti";
+import { Text as AppText } from "@/components/Text";
+
 const MemoizedLeaderboard = memo(Leaderboard);
 const MemoizedWinnerSection = memo(WinnerSection);
 
@@ -53,6 +59,11 @@ const FinalResultView = ({
 }: FinalResultViewProps) => {
   const insets = useSafeAreaInsets();
   const [isRatingModalVisible, setIsRatingModalVisible] = useState(false);
+  // EXCITEMENT: fun titles from this match's rounds (identical on every device).
+  const awards = useMemo(
+    () => computeMatchAwards(ChorPoliceEngine.state.roundHistory),
+    [],
+  );
 
   const handleRatingSuccess = () => {
     markRatingCompleted();
@@ -323,6 +334,29 @@ const FinalResultView = ({
               coinChanges={coinChanges}
             />
           </View>
+
+          <View className="px-5">
+            <MatchAwards awards={awards} />
+          </View>
+
+          {/* EXCITEMENT: one-tap rematch — the key "one more game" button. */}
+          <MotiView
+            from={{ scale: 0.96 }}
+            animate={{ scale: 1.03 }}
+            transition={{ type: "timing", duration: 900, loop: true }}
+            className="mt-5 px-5"
+          >
+            <Pressable
+              onPress={() => onExit("rematch")}
+              accessibilityRole="button"
+              accessibilityLabel="Play again"
+              className="items-center rounded-2xl border border-amber-300/60 bg-amber-500 py-4 active:opacity-80"
+            >
+              <AppText className="text-[16px] font-main-bold uppercase tracking-[3px] text-black">
+                ▶  Play Again
+              </AppText>
+            </Pressable>
+          </MotiView>
 
           {/* Buttons */}
           <View className="mt-2 px-4">

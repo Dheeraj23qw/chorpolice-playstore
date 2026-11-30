@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { View, ScrollView } from "react-native";
-import { Coins, Trophy, Users, Target, ShieldCheck, Zap, Network } from "lucide-react-native";
+import { Coins, Trophy, Users, Target, ShieldCheck, Zap, Network } from "@/components/icons/lucide";
 import { Text } from "@/components/Text";
 import ScreenWrapper from "@/components/screenwrapper";
 import { useSelector } from "react-redux";

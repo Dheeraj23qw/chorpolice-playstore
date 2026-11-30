@@ -1,6 +1,6 @@
 import React from "react";
 import { View } from "react-native";
-import { Zap } from "lucide-react-native";
+import { Zap } from "@/components/icons/lucide";
 import { Text } from "@/components/Text";
 
 export default function PlayerCard({

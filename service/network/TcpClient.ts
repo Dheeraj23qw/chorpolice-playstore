@@ -108,11 +108,17 @@ export const connectToHost = (
       try {
         const raw = Buffer.isBuffer(data) ? data : Buffer.from(data);
         cs.hostBuffer = Buffer.concat([cs.hostBuffer, raw]);
-        const [packets, remaining] = extractFrames(cs.hostBuffer);
+        const [packets, remaining, overflow] = extractFrames(cs.hostBuffer);
         cs.hostBuffer = remaining;
         for (const env of packets) {
           if (__DEV__) console.log(`[TCP_DEBUG] PACKET_RECEIVED type=${env.packet?.type} from=${hostIp}`);
           packetHandler?.(env.packet, hostIp);
+        }
+        if (overflow && cs.clientSocket) {
+          // BUG-24: stream desynchronised. destroy() (not safeDestroySocket) so
+          // the 'close' handler runs the normal auto-reconnect for this attempt.
+          console.warn("[TCP_DEBUG] FRAME_OVERFLOW from host — reconnecting");
+          cs.clientSocket.destroy();
         }
       } catch (e) {
         console.warn("[TCP_DEBUG] CLIENT_DATA_PARSE_ERROR", e);

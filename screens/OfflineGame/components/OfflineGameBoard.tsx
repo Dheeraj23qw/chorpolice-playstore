@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useMemo } from "react";
 import { Image, View } from "react-native";
 import { MotiView } from "moti";
 
@@ -20,6 +20,7 @@ import {
 } from "@/screens/ChorPoliceMultiplayer/components/GamePlaySection/constants";
 import { useMysteryShuffle } from "@/screens/ChorPoliceMultiplayer/components/GamePlaySection/hooks/useMysteryShuffle";
 import { getMysteryMotion } from "@/screens/ChorPoliceMultiplayer/components/GamePlaySection/utils/mysteryMotion";
+import { buildShufflePlan } from "@/screens/ChorPoliceMultiplayer/components/GamePlaySection/utils/shellGame";
 import { OfflineCard } from "./OfflineCard";
 import { OfflineCountdownBadge } from "./OfflineCountdownBadge";
 
@@ -46,6 +47,8 @@ interface OfflineGameBoardProps {
   mysteryRevealStep: number;
   countdown: number | null;
   onInvestigationClick: (targetId: string, playerIndex: number | null) => void;
+  /** False while a bot is Police (Quick Play): cards are not tappable. */
+  canGuess?: boolean;
 }
 
 export const OfflineGameBoard: React.FC<OfflineGameBoardProps> = ({
@@ -63,12 +66,15 @@ export const OfflineGameBoard: React.FC<OfflineGameBoardProps> = ({
   mysteryRevealStep,
   countdown,
   onInvestigationClick,
+  canGuess = true,
 }) => {
-  const mysteryShuffleStep = useMysteryShuffle(
-    phase,
-    round,
-    investigationTargets.length,
+  // Same shell game as multiplayer: peek, cover, then escalating swaps.
+  const targetKey = investigationTargets.map((t) => t?.id ?? "").join(",");
+  const shufflePlan = useMemo(
+    () => buildShufflePlan(round, targetKey.split(",")),
+    [round, targetKey],
   );
+  const { mysteryShuffleStep, isPeeking } = useMysteryShuffle(phase, shufflePlan);
 
   const renderGridCard = (idx: number) => {
     const player = players[idx] || {
@@ -143,6 +149,7 @@ export const OfflineGameBoard: React.FC<OfflineGameBoardProps> = ({
       idx,
       isClicked,
       phase,
+      shufflePlan,
       mysteryShuffleStep,
       mysteryRevealStep,
       targetId ?? "",
@@ -177,7 +184,7 @@ export const OfflineGameBoard: React.FC<OfflineGameBoardProps> = ({
           index={target?.playerIndex ?? 10 + idx}
           player={{ name: "Mystery", avatarId: 0 }}
           role={target?.role ?? "Joker"}
-          isFlipped={isClicked && mysteryRevealStep >= 3}
+          isFlipped={(isClicked && mysteryRevealStep >= 3) || isPeeking}
           isClicked={isClicked}
           isDealing={false}
           isSpinning={false}
@@ -188,7 +195,10 @@ export const OfflineGameBoard: React.FC<OfflineGameBoardProps> = ({
             }
           }}
           disabled={
-            phase !== "police_turn" || clickedTargetId !== null || !targetId
+            phase !== "police_turn" ||
+            clickedTargetId !== null ||
+            !targetId ||
+            !canGuess
           }
           phase={phase}
           isHighlight={

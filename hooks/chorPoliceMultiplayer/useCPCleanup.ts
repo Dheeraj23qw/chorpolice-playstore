@@ -11,6 +11,8 @@ import {
 import { leaveLanLobby } from "@/service/lanLobbyCoordinator";
 import { ChorPoliceEngine } from "@/service/ChorPoliceEngine";
 import { ChorPoliceBotBehavior } from "@/service/ChorPoliceBotBehavior";
+import { AudioEngine } from "@/audio/audioEngine";
+import store from "@/redux/store";
 
 interface CleanupDeps {
   timerRefs: React.RefObject<ReturnType<typeof setTimeout>[]>;
@@ -31,6 +33,7 @@ export const useCPCleanup = ({
   const clearAllTimers = useCallback(() => {
     timerRefs.current.forEach(clearTimeout);
     timerRefs.current = [];
+    AudioEngine.stop("timer"); // suspense tick from the police reveal
   }, [timerRefs]);
 
   const performFullCleanup = useCallback(async () => {
@@ -51,6 +54,10 @@ export const useCPCleanup = ({
       if (isQuittingRef.current) return;
       isQuittingRef.current = true;
 
+      // Capture who played BEFORE cleanup resets the engine/session.
+      const humanCount = ChorPoliceEngine.state.players.filter((p) => !p.isBot).length;
+      const wasHost = store.getState().session.isHost;
+
       await performFullCleanup();
 
       dispatch(resetGameState());
@@ -58,6 +65,16 @@ export const useCPCleanup = ({
 
       requestAnimationFrame(() => {
         switch (target) {
+          case "rematch":
+            // EXCITEMENT: straight into the next match with the same mode.
+            if (humanCount <= 1) {
+              router.replace({ pathname: "/host", params: { gameType: "CHOR_POLICE", solo: "1" } } as any);
+            } else if (wasHost) {
+              router.replace({ pathname: "/host", params: { gameType: "CHOR_POLICE" } } as any);
+            } else {
+              router.replace({ pathname: "/join", params: { gameType: "CHOR_POLICE" } } as any);
+            }
+            break;
           case "stats":
             router.replace("/stats" as any);
             break;

@@ -8,7 +8,8 @@ import {
   Dimensions,
   Animated,
 } from "react-native";
-import { Ionicons, FontAwesome5 } from "@expo/vector-icons";
+import Ionicons from "@expo/vector-icons/Ionicons";
+import FontAwesome5 from "@expo/vector-icons/FontAwesome5";
 import { useSelector } from "react-redux";
 import { BlurView } from "expo-blur";
 import { MotiView } from "moti";

@@ -37,6 +37,22 @@ import {
   syncLocalLobbyProfile,
 } from "@/service/lanLobbyCoordinator";
 import { saveUsername } from "@/storage/userStorage";
+import { redactPlayersForRecipient } from "@/service/network/playerRedaction";
+
+/**
+ * BUG-20: a client that refuses a GAME_START (invalid / unaffordable stake)
+ * leaves the room so the host is told via PLAYER_LEAVE and can react, then
+ * keeps the explanation visible locally.
+ */
+const rejectMatchStartAndLeave = async () => {
+  try {
+    await leaveLanLobby();
+  } finally {
+    store.dispatch(
+      setSessionError("You left the match: the stake was invalid or above your balance."),
+    );
+  }
+};
 
 const ROOM_MAX_PLAYERS = 4;
 const DEFAULT_GAME_TYPE = "CHOR_POLICE";
@@ -351,10 +367,15 @@ export const useLobbyLogic = (
             !Number.isFinite(bet) ||
             !Number.isInteger(bet) ||
             bet < 0 ||
-            bet > userCoins
+            // BUG-FIX: read live balance — `userCoins` was a stale closure
+            // (not in this effect's deps), wrongly rejecting valid stakes.
+            bet > store.getState().wallet.coins
           ) {
             console.error(`🚨 [Lobby] Invalid bet received in GAME_START: ${bet}`);
             toast.error("Invalid Match", "The match could not start due to an invalid bet amount.");
+            // BUG-20: tell the host instead of silently staying behind — the
+            // host would otherwise start the match with a seat nobody plays.
+            void rejectMatchStartAndLeave();
             return;
           }
 
@@ -404,10 +425,15 @@ export const useLobbyLogic = (
             !Number.isFinite(bet) ||
             !Number.isInteger(bet) ||
             bet < 0 ||
-            bet > userCoins
+            // BUG-FIX: read live balance — `userCoins` was a stale closure
+            // (not in this effect's deps), wrongly rejecting valid stakes.
+            bet > store.getState().wallet.coins
           ) {
             console.error(`🚨 [Lobby] Invalid bet received in GAME_START: ${bet}`);
             toast.error("Invalid Match", "The match could not start due to an invalid bet amount.");
+            // BUG-20: tell the host instead of silently staying behind — the
+            // host would otherwise start the match with a seat nobody plays.
+            void rejectMatchStartAndLeave();
             return;
           }
 
@@ -451,7 +477,8 @@ export const useLobbyLogic = (
       broadcastPacket(
         {
           type: NETWORK.PLAYER_LIST_UPDATE,
-          players: players.slice(0, ROOM_MAX_PLAYERS),
+          // SEC-02: broadcast → no session tokens / device ids.
+          players: redactPlayersForRecipient(players.slice(0, ROOM_MAX_PLAYERS), null),
           lobbyStage: nextStage,
         },
         { processLocally: false },
@@ -605,7 +632,7 @@ export const useLobbyLogic = (
               difficulty,
               betAmount: stake,
               playerCount: finalPlayers.length,
-              players: finalPlayers,
+              players: redactPlayersForRecipient(finalPlayers, null), // SEC-02
               totalRounds: QuizEngine.state.totalRounds,
               table: finalTable,
             },
@@ -626,7 +653,7 @@ export const useLobbyLogic = (
               betAmount: stake,
               playerCount: finalPlayers.length,
               totalRounds: selectedRounds || 3,
-              players: finalPlayers,
+              players: redactPlayersForRecipient(finalPlayers, null), // SEC-02
             },
             { processLocally: false },
           );

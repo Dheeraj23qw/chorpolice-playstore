@@ -1,92 +1,60 @@
 import React, { useCallback, useEffect, useRef } from "react";
-import Animated, { FadeIn, FadeOut } from "react-native-reanimated";
+import { InteractionManager } from "react-native";
 
-import { runtimeConfig } from "@/constants/runtime";
 import { useAppDispatch, useAppSelector } from "@/hooks/useAppRedux";
 import { setAppPhase } from "@/redux/reducers/appFlowReducer";
 import { claimFirstLaunchBonus } from "@/features/wallet/walletSlice";
 import { loadSounds } from "@/redux/reducers/soundReducer";
 import HomeScreen from "@/screens/appFlow/HomeScreen";
 import OnboardingScreen from "@/screens/appFlow/OnboardingScreen";
-import VideoScreen from "@/screens/appFlow/VideoScreen";
-import { PremiumSplashCard } from "@/components/PremiumSplashCard";
 import { assetLoader } from "@/service/assetLoader";
 import { syncLocalLobbyProfile } from "@/service/lanLobbyCoordinator";
 import { AudioEngine } from "@/audio/audioEngine";
-
-import {
-  getOnboardingDone,
-  setOnboardingDone,
-  getForceOnboardingEveryLaunch,
-} from "@/storage/appStorage";
-import { runAfterUI } from "@/utils/runAfterUI";
-
+import { getOnboardingDone, setOnboardingDone } from "@/storage/appStorage";
 import { warmupSpeech } from "@/service/QuizNarrationService";
 
-let hasWarmupFired = false;
+/**
+ * STARTUP: render Home on the very first frame.
+ *
+ * Previously every launch went SPLASH (2.5 s animated card) → onboarding (first
+ * launch) → a forced 2.5 s wait + sound/asset preload → intro VIDEO → HOME, each
+ * with an 800 ms fade. Now Home renders immediately and the same essential work
+ * (sound players, asset warm-up, TTS warm-up, first-launch bonus) runs in the
+ * background once the first frame and its interactions have finished.
+ */
+let backgroundInitDone = false;
 
 export default function AppController() {
   const dispatch = useAppDispatch();
   const phase = useAppSelector((state) => state.appFlow.phase);
   const coins = useAppSelector((state) => state.wallet.coins);
   const firstLaunch = useAppSelector((state) => state.wallet.firstLaunch);
-  const isSoundLoaded = useAppSelector((state) => state.sound.isLoaded);
   const connectionStatus = useAppSelector(
     (state) => state.session.connectionStatus,
   );
-  const loadingTaskRef = useRef<Promise<void> | null>(null);
-  const bootstrappedRef = useRef(false);
   const firstLaunchBonusRef = useRef(false);
 
-  const prepareIntroFlow = useCallback(() => {
-    if (loadingTaskRef.current) return loadingTaskRef.current;
-
-    const task = (async () => {
-      try {
-        await Promise.all([
-          new Promise((resolve) => setTimeout(resolve, 2500)),
-          isSoundLoaded
-            ? Promise.resolve()
-            : dispatch(loadSounds())
-                .unwrap()
-                .catch(() => undefined),
-          assetLoader.preloadIntroAssets(),
-        ]);
-      } finally {
-        void assetLoader.preloadBackgroundAssets();
-        dispatch(setAppPhase("VIDEO"));
-        loadingTaskRef.current = null;
-      }
-    })();
-
-    loadingTaskRef.current = task;
-    return task;
-  }, [dispatch, isSoundLoaded]);
-
+  // Background services — after Home is on screen, never blocking it.
   useEffect(() => {
-    if (bootstrappedRef.current) return;
-    bootstrappedRef.current = true;
+    if (backgroundInitDone) return;
+    backgroundInitDone = true;
 
-    if (phase === "HOME") return;
+    // Onboarding is no longer shown at start; record it as done so later
+    // launches (and NotificationController's permission timing) behave as
+    // they did after onboarding completed.
+    if (!getOnboardingDone()) setOnboardingDone(true);
 
-    runAfterUI(() => {
-      const shouldShowOnboarding =
-        runtimeConfig.forceOnboardingEveryLaunch ||
-        (__DEV__ && getForceOnboardingEveryLaunch()) ||
-        !getOnboardingDone();
-
-      if (shouldShowOnboarding) {
-        dispatch(setAppPhase("ONBOARDING"));
-        return;
-      }
-
-      void prepareIntroFlow();
-    });
-  }, [dispatch, prepareIntroFlow, phase]);
-
-  useEffect(() => {
     AudioEngine.enableBackgroundProtection();
-  }, []);
+
+    const task = InteractionManager.runAfterInteractions(() => {
+      void dispatch(loadSounds())
+        .unwrap()
+        .catch(() => undefined);
+      void assetLoader.preloadBackgroundAssets();
+      void warmupSpeech();
+    });
+    return () => task.cancel();
+  }, [dispatch]);
 
   useEffect(() => {
     if (phase === "HOME" && firstLaunch && !firstLaunchBonusRef.current) {
@@ -101,57 +69,14 @@ export default function AppController() {
     }
   }, [coins, connectionStatus]);
 
-  useEffect(() => {
-    if (phase === "HOME" && !hasWarmupFired) {
-      hasWarmupFired = true;
-      void warmupSpeech();
-    }
-  }, [phase]);
-
+  // Only reachable through the dev-only DevOnboardingToggle.
   const handleOnboardingComplete = useCallback(() => {
     setOnboardingDone(true);
-    void prepareIntroFlow();
-  }, [prepareIntroFlow]);
-
-  const handleVideoComplete = useCallback(() => {
     dispatch(setAppPhase("HOME"));
   }, [dispatch]);
 
-  const wrapPhase = (key: string | undefined, child: React.ReactNode) => (
-    <Animated.View
-      key={key}
-      entering={FadeIn.duration(800)}
-      exiting={FadeOut.duration(500)}
-      style={{ flex: 1 }}
-    >
-      {child}
-    </Animated.View>
-  );
-
-  const renderedPhase = (() => {
-    switch (phase) {
-      case "ONBOARDING":
-        return wrapPhase(
-          "onboarding",
-          <OnboardingScreen onComplete={handleOnboardingComplete} />,
-        );
-      case "VIDEO":
-        return wrapPhase(
-          "video",
-          <VideoScreen onComplete={handleVideoComplete} />,
-        );
-      case "HOME":
-        return wrapPhase("home", <HomeScreen />);
-      case "SPLASH":
-      default:
-        return wrapPhase(
-          "splash",
-          <PremiumSplashCard
-            source={require("@/assets/modalImages/intro.webp")}
-          />,
-        );
-    }
-  })();
-
-  return renderedPhase;
+  if (phase === "ONBOARDING") {
+    return <OnboardingScreen onComplete={handleOnboardingComplete} />;
+  }
+  return <HomeScreen />;
 }

@@ -1,6 +1,6 @@
 import React, { memo, useEffect } from "react";
 import { View, Pressable } from "react-native";
-import { Table, FastForward, Split } from "lucide-react-native";
+import { Table, FastForward, Split } from "@/components/icons/lucide";
 import Animated, {
   useAnimatedStyle,
   useSharedValue,

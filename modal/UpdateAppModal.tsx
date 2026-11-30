@@ -1,6 +1,6 @@
 import React, { useCallback, useState } from "react";
 import { Linking, Modal, Pressable, View } from "react-native";
-import { Rocket, Sparkles, X, Check, Zap } from "lucide-react-native";
+import { Rocket, Sparkles, X, Check, Zap } from "@/components/icons/lucide";
 
 import { Text } from "@/components/Text";
 
@@ -50,6 +50,10 @@ export const UpdateAppModal: React.FC<UpdateAppModalProps> = ({
     try {
       await Linking.openURL(updateUrl);
     } catch {
+      // fall through — re-enable the button below
+    } finally {
+      // The store opened (or failed). If the user comes back without updating,
+      // the button must work again instead of staying stuck in "updating".
       setIsApplying(false);
     }
   }, [isApplying, isOta, onApplyOta, updateUrl]);

@@ -15,7 +15,7 @@ import {
   Info,
   AlertTriangle,
   CheckCircle2,
-} from "lucide-react-native";
+} from "@/components/icons/lucide";
 import { MotiView } from "moti";
 import { Text } from "@/components/Text";
 import { sendSupportEmail } from "@/utils/supportEmail";

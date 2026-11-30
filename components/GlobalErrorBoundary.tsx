@@ -1,6 +1,6 @@
 import React, { Component, ErrorInfo, ReactNode } from "react";
 import { Pressable, ScrollView, View } from "react-native";
-import { MaterialCommunityIcons } from "@expo/vector-icons";
+import MaterialCommunityIcons from "@expo/vector-icons/MaterialCommunityIcons";
 import { router } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Animated, {
@@ -22,6 +22,52 @@ interface State {
   error: Error | null;
   crashId: string;
 }
+
+/** Crash timestamps for this app run — detects a crash loop. */
+const recentCrashTimes: number[] = [];
+const CRASH_LOOP_WINDOW_MS = 60_000;
+const CRASH_LOOP_COUNT = 3;
+
+/** Records a crash for loop detection (keeps the last 10). */
+export const recordCrash = (at: number = Date.now()) => {
+  recentCrashTimes.push(at);
+  if (recentCrashTimes.length > 10) recentCrashTimes.shift();
+};
+
+export const isCrashLooping = () => {
+  const now = Date.now();
+  return recentCrashTimes.filter((t) => now - t < CRASH_LOOP_WINDOW_MS).length >= CRASH_LOOP_COUNT;
+};
+
+/**
+ * Leave any live match and stop background work before recovering, so a crash
+ * mid-game doesn't leave the TCP server, heartbeat, timers or other players
+ * hanging. Every step is isolated: a failure here must never crash the
+ * recovery screen itself. Modules are required lazily for the same reason.
+ */
+export const teardownAfterCrash = async () => {
+  const step = async (label: string, fn: () => unknown) => {
+    try {
+      await fn();
+    } catch (e) {
+      console.warn(`[GlobalErrorBoundary] teardown step failed: ${label}`, e);
+    }
+  };
+  await step("audio", () => require("@/audio/audioEngine").AudioEngine.forceStopAll());
+  await step("cp-engine", () => require("@/service/ChorPoliceEngine").ChorPoliceEngine.reset());
+  await step("cp-bots", () => require("@/service/ChorPoliceBotBehavior").ChorPoliceBotBehavior.reset());
+  await step("quiz-engine", () => require("@/service/QuizEngine").QuizEngine.reset?.());
+  // Tells the host/peers we left, then stops transport + heartbeat + timers.
+  await step("lan-leave", () => require("@/service/lanLobbyCoordinator").leaveLanLobby());
+  await step("lan-cleanup", () =>
+    require("@/service/lanGameService").cleanupStaleNetworkResources({ reason: "error_boundary" }),
+  );
+  await step("redux", () => {
+    const store = require("@/redux/store").default;
+    store.dispatch(require("@/redux/reducers/reconnectSlice").clearReconnectState());
+    store.dispatch(require("@/redux/reducers/sessionSlice").clearSession());
+  });
+};
 
 const createCrashId = () => {
   const time = Date.now().toString(36).toUpperCase();
@@ -104,6 +150,7 @@ class GlobalErrorBoundaryInner extends Component<
   }
 
   public componentDidCatch(error: Error, errorInfo: ErrorInfo) {
+    recordCrash();
     console.error("🚨 [GlobalErrorBoundary] CRASH DETECTED:", {
       crashId: this.state.crashId,
       message: error.message,
@@ -116,7 +163,8 @@ class GlobalErrorBoundaryInner extends Component<
    * Start Playing
    * ================================================================ */
 
-  private handleReset = () => {
+  private handleReset = async () => {
+    await teardownAfterCrash();
     this.setState({
       hasError: false,
       error: null,
@@ -129,10 +177,24 @@ class GlobalErrorBoundaryInner extends Component<
   };
 
   /* ================================================================
+   * Restart App — full JS reload; the reliable way out of a crash loop
+   * ================================================================ */
+
+  private handleRestart = async () => {
+    await teardownAfterCrash();
+    try {
+      await require("expo-updates").reloadAsync();
+    } catch (e) {
+      console.warn("[GlobalErrorBoundary] reloadAsync failed; soft reset instead", e);
+      void this.handleReset();
+    }
+  };
+
+  /* ================================================================
    * Tell Us
    * ================================================================ */
 
-  private handleReport = () => {
+  private handleReport = async () => {
     const crashId = this.state.crashId;
     const errorMessage = this.state.error?.message ?? "Unknown error";
 
@@ -140,6 +202,7 @@ class GlobalErrorBoundaryInner extends Component<
       ? this.state.error.stack.slice(0, 800)
       : "No stack available";
 
+    await teardownAfterCrash();
     this.setState({
       hasError: false,
       error: null,
@@ -286,8 +349,14 @@ class GlobalErrorBoundaryInner extends Component<
                * START PLAYING
                * ====================================================== */}
 
+              {isCrashLooping() && (
+                <Text className="mb-4 max-w-[340px] text-center font-main-md text-[13px] leading-[19px] text-amber-200/80">
+                  This keeps happening. Restarting the app usually fixes it — your coins are saved.
+                </Text>
+              )}
+
               <AnimatedButton
-                onPress={this.handleReset}
+                onPress={isCrashLooping() ? this.handleRestart : this.handleReset}
                 className="mb-3 h-14 w-full overflow-hidden rounded-[20px]"
               >
                 <View className="h-full w-full flex-row items-center justify-center rounded-[20px] border border-indigo-400/30 bg-indigo-500">
@@ -298,10 +367,24 @@ class GlobalErrorBoundaryInner extends Component<
                   />
 
                   <Text className="ml-2.5 font-main-bold text-[14px] uppercase tracking-[2px] text-white">
-                    Start Playing
+                    {isCrashLooping() ? "Restart App" : "Start Playing"}
                   </Text>
                 </View>
               </AnimatedButton>
+
+              {!isCrashLooping() && (
+                <AnimatedButton
+                  onPress={this.handleRestart}
+                  className="mb-3 h-12 w-full overflow-hidden rounded-[20px]"
+                >
+                  <View className="h-full w-full flex-row items-center justify-center rounded-[20px] border border-white/10 bg-white/5">
+                    <MaterialCommunityIcons name="restart" size={19} color="#CBD5E1" />
+                    <Text className="ml-2 font-main-bold text-[11px] uppercase tracking-[1.3px] text-slate-200">
+                      Restart App
+                    </Text>
+                  </View>
+                </AnimatedButton>
+              )}
 
               {/* ======================================================
                * TELL US

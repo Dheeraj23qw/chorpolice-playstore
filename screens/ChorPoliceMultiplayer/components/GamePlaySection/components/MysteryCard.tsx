@@ -11,6 +11,7 @@ import {
 } from "../constants";
 import { InvestigationTarget } from "../types";
 import { getMysteryCardState, getMysteryMotion } from "../utils/mysteryMotion";
+import { ShufflePlan } from "../utils/shellGame";
 
 type MysteryCardProps = {
   target: InvestigationTarget;
@@ -21,6 +22,9 @@ type MysteryCardProps = {
   clickedCards: boolean[];
   mysteryShuffleStep: number;
   mysteryRevealStep: number;
+  plan: ShufflePlan;
+  /** Shell-game peek: show the card face-up before the shuffle. */
+  isPeeking?: boolean;
   handleCardClick: (index: number, targetId?: string) => void;
   isLocalPlayer?: boolean;
 };
@@ -35,6 +39,8 @@ export const MysteryCard = memo(
     clickedCards,
     mysteryShuffleStep,
     mysteryRevealStep,
+    plan,
+    isPeeking = false,
     handleCardClick,
     isLocalPlayer = false,
   }: MysteryCardProps) => {
@@ -48,6 +54,7 @@ export const MysteryCard = memo(
       idx,
       isClicked,
       gamePhase,
+      plan,
       mysteryShuffleStep,
       mysteryRevealStep,
       target.id,
@@ -94,7 +101,7 @@ export const MysteryCard = memo(
           index={physicalIndex}
           player={{ name: "Mystery", avatarId: 0 }}
           role={target.role}
-          isFlipped={isFlipped}
+          isFlipped={isFlipped || isPeeking}
           isClicked={isClicked}
           onPress={(index: number) => {
             if (gamePhase !== "police_turn") return;

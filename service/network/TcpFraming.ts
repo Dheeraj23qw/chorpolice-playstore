@@ -23,9 +23,15 @@ export const framePacket = (packet: any): Buffer => {
 
 /**
  * Extracts complete framed packets from a buffer.
- * Returns [extractedPackets, remainingBuffer].
+ * Returns [extractedPackets, remainingBuffer, overflow].
+ *
+ * BUG-24: `overflow` is true when an oversized length header was seen. The
+ * stream can no longer be re-aligned (the next 4 bytes are not a header), so
+ * callers MUST close the connection; the normal reconnect path then restores a
+ * clean stream. Previously the buffer was silently reset and every following
+ * frame from that peer was garbage.
  */
-export const extractFrames = (buffer: Buffer): [PacketEnvelope[], Buffer] => {
+export const extractFrames = (buffer: Buffer): [PacketEnvelope[], Buffer, boolean] => {
   const packets: PacketEnvelope[] = [];
   let offset = 0;
 
@@ -35,7 +41,7 @@ export const extractFrames = (buffer: Buffer): [PacketEnvelope[], Buffer] => {
     // Sanity check: reject absurdly large frames (> 1MB)
     if (payloadLength > 1_048_576) {
       console.warn(`[TCP Frame] Rejecting oversized frame (${payloadLength} bytes). Resetting buffer.`);
-      return [packets, Buffer.alloc(0)];
+      return [packets, Buffer.alloc(0), true];
     }
 
     if (offset + 4 + payloadLength > buffer.length) {
@@ -66,5 +72,5 @@ export const extractFrames = (buffer: Buffer): [PacketEnvelope[], Buffer] => {
   }
 
   const remaining = buffer.slice(offset);
-  return [packets, remaining];
+  return [packets, remaining, false];
 };

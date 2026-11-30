@@ -29,20 +29,27 @@ import {
 import { refundCoins, forfeitCoins } from "@/features/wallet/walletSlice";
 import { router } from "expo-router";
 import { stopIpDetectionLoop } from "./HostIpDetector";
+import { evaluateReconnectRequest } from "./network/reconnectValidation";
+import { redactPlayersForRecipient } from "./network/playerRedaction";
+import {
+  pruneSettlementLedger,
+  shouldApplyDismissalSettlement,
+  type SettlementLedger,
+} from "./settlementLedger";
+import { getOrCreateInstallDeviceId } from "@/storage/userStorage";
 
 const reconnectTimers: Map<string, ReturnType<typeof setTimeout>> = new Map();
 const reconnectIntervals: Map<string, ReturnType<typeof setInterval>> = new Map();
 let unsubscribeNetInfo: (() => void) | null = null;
 
 // 🔥 IDEMPOTENT SETTLEMENT LEDGER: Ensures coins are only settled once per match
-interface SettlementRecord {
-  settled: boolean;
-  settlementType: "completed" | "dismissed_reconnect_failed";
-  faultyPlayerId?: string;
-  refundedPlayerIds: string[];
-  penalizedPlayerIds: string[];
-}
-const matchSettlementLedger: Record<string, SettlementRecord> = {};
+// (pruning + current-match guard live in ./settlementLedger — BUG-25).
+const matchSettlementLedger: SettlementLedger = {};
+const pruneLedger = (justSettledMatchId?: string | null) =>
+  pruneSettlementLedger(matchSettlementLedger, [
+    justSettledMatchId,
+    store.getState().session.economy.matchId,
+  ]);
 
 /**
  * Force clear all pending reconnection timers and intervals.
@@ -82,6 +89,14 @@ const notifyListeners = (packet: any, sourceIp?: string) => {
     }
   });
 };
+
+// SEC-04: lets game engines map a packet's source connection to the player
+// the HOST registered for it (never a client-supplied id or role).
+PacketRouter.setSenderIdentityResolver((sourceIp) =>
+  GameSessionTransport.getSnapshot().isHost
+    ? GameSessionTransport.getPlayerIdByIp(sourceIp)
+    : undefined,
+);
 
 PacketRouter.setBroadcastHandler((packet) => {
   handleIncomingPacket(packet);
@@ -192,7 +207,8 @@ export const reconnectToHost = async (hostIp: string, playerId: string) => {
       playerId,
       sessionToken: state.sessionToken,
       roomCode: state.roomCode,
-      deviceId: state.deviceId,
+      // SEC-03: identifier only (matches what the join packet sent).
+      deviceId: state.deviceId || getOrCreateInstallDeviceId(),
       sessionId: GameSessionTransport.getCurrentSessionId(),
     });
 
@@ -290,6 +306,7 @@ export const markMatchSettledLocally = (matchId: string) => {
     refundedPlayerIds: [],
     penalizedPlayerIds: [],
   };
+  pruneLedger(matchId);
 };
 
 // Re-export from leaf module to avoid breaking existing consumers
@@ -338,6 +355,21 @@ export const handleIncomingPacket = (packet: any, rawSourceIp?: string) => {
     // Only trigger if during an active match
     if (phase !== "idle" && phase !== "final_result" && phase !== "finished") {
       const localId = s.localPlayerId || (isHost ? "host" : "client");
+
+      // BUG-FIX (P1): every reconnect attempt that times out closes the socket
+      // again. Each close used to restart the overlay deadline AND overwrite the
+      // dismissal timer without clearing it, so an orphaned earlier timer could
+      // dismiss the match while the UI still showed seconds remaining.
+      const reconnect = store.getState().reconnect;
+      if (reconnectTimers.has(localId) && reconnect.isActive && reconnect.disconnectedPlayerId === localId) {
+        if (__DEV__) console.log("[LAN][MATCH] Reconnect window already running; ignoring repeat socket close.");
+        return;
+      }
+      if (reconnectTimers.has(localId)) {
+        clearTimeout(reconnectTimers.get(localId));
+        reconnectTimers.delete(localId);
+      }
+
       const deadlineAt = Date.now() + 15000;
       const matchId = s.economy.matchId || ChorPoliceEngine.state.matchId;
 
@@ -423,31 +455,38 @@ export const handleIncomingPacket = (packet: any, rawSourceIp?: string) => {
   if (packet.type === NETWORK.RECONNECT_REQUEST) {
     const isHost = GameSessionTransport.getSnapshot().isHost;
     if (isHost && sourceIp) {
-      const { playerId, sessionToken, roomCode, deviceId } = packet;
+      const { playerId } = packet;
       const state = store.getState().session;
 
       console.log(`📡 [LAN] Validation check for ${playerId} from ${sourceIp}`);
 
-      // 1. Validation Logic
+      // 1. Validation Logic (identity-based — see reconnectValidation.ts)
       const player = state.players.find(p => p.id === playerId);
-      
-      const isRoomValid = roomCode === state.roomCode;
-      const isMatchValid = !packet.matchId || packet.matchId === state.economy.matchId;
-      const windowOpen = reconnectTimers.has(playerId); 
-      const playerExists = !!player;
-      const tokenMatches = player?.sessionToken === sessionToken;
-      const deviceMatches = !player?.deviceId || player.deviceId === deviceId;
-      const statusAllows = player?.connectionStatus === "RECONNECTING" || player?.connectionStatus === "DISCONNECTED";
+      const decision = evaluateReconnectRequest({
+        packet,
+        hostRoomCode: state.roomCode,
+        hostMatchId: state.economy.matchId,
+        player,
+      });
 
-      if (!isRoomValid || !isMatchValid || !windowOpen || !playerExists || !tokenMatches || !deviceMatches || !statusAllows) {
-        console.warn(`📡 [LAN] Rejecting reconnect for ${playerId}: room=${isRoomValid}, match=${isMatchValid}, window=${windowOpen}, status=${player?.connectionStatus}`);
-        
+      if (!decision.ok) {
+        console.warn(`📡 [LAN] Rejecting reconnect for ${playerId}: reason=${decision.reason}, status=${player?.connectionStatus}`);
+
         GameSessionTransport.sendToPeer(sourceIp, {
           type: NETWORK.RECONNECT_FAIL,
-          reason: !isRoomValid ? "wrong_room" : !windowOpen ? "timeout" : "invalid_identity"
+          reason: decision.reason,
         });
         return;
       }
+
+      // Duplicate request while the player is already healthy on this exact IP
+      // (the client overlay retries every 3s): re-ack to the requester only, do
+      // not re-broadcast resume packets or toast again.
+      const alreadyHealthy =
+        player?.connectionStatus !== "RECONNECTING" &&
+        player?.connectionStatus !== "DISCONNECTED" &&
+        GameSessionTransport.getIpByPlayerId(playerId) === sourceIp &&
+        !reconnectTimers.has(playerId);
 
       console.log(`✅ [LAN] Reconnect validated for ${playerId}`);
       
@@ -468,12 +507,50 @@ export const handleIncomingPacket = (packet: any, rawSourceIp?: string) => {
       // Store the session token locally in Redux for this player
       store.dispatch(setPlayerConnectionStatus({ playerId, status: "CONNECTED" }));
 
-      // 🔥 CHESS.COM STYLE: Notify everyone to clear the overlay
+      const matchId = state.economy.matchId || ChorPoliceEngine.state.matchId;
       const resumePacket = {
         type: NETWORK.PLAYER_RECONNECTED,
-        matchId: state.economy.matchId || ChorPoliceEngine.state.matchId,
+        matchId,
         playerId
       };
+
+      // Send FULL state sync.
+      // BUG-FIX: include gameType/matchId and the CP investigation state, and only
+      // attach quizState for quiz matches — a stale QuizEngine.state from a
+      // previous quiz used to re-initialise the CP match economy on the client.
+      const isQuizMatch = state.gameType === "QUIZ";
+      const syncPacket = {
+        type: NETWORK.SYNC_STATE,
+        gameType: state.gameType,
+        matchId,
+        roomCode: state.roomCode,
+        // SEC-02: only the reconnecting player's own token.
+        players: redactPlayersForRecipient(state.players, playerId),
+        currentRound: state.currentRound,
+        totalRounds: state.totalRounds,
+        roles: state.roles,
+        policeIndex: state.policeIndex,
+        kingIndex: state.kingIndex,
+        thiefIndex: state.thiefIndex,
+        advisorIndex: state.advisorIndex,
+        isRoundActive: state.isRoundActive,
+        stake: state.stake,
+        scores: ChorPoliceEngine.state.scores,
+        investigationTargets: isQuizMatch ? undefined : ChorPoliceEngine.state.investigationTargets,
+        selectedTargetId: isQuizMatch ? undefined : ChorPoliceEngine.state.selectedTargetId,
+        gamePhase: state.gamePhase,
+        quizState: isQuizMatch ? QuizEngine.state : undefined,
+      };
+
+      if (alreadyHealthy) {
+        // Host never saw the drop: ack only the requester so its local overlay clears.
+        GameSessionTransport.sendToPeer(sourceIp, resumePacket);
+        GameSessionTransport.sendToPeer(sourceIp, { type: NETWORK.RECONNECT_SUCCESS, playerId });
+        GameSessionTransport.sendToPeer(sourceIp, syncPacket);
+        return;
+      }
+
+      // 🔥 CHESS.COM STYLE: Notify everyone to clear the overlay
       handleIncomingPacket(resumePacket); // Clear host overlay
       broadcastPacket(resumePacket, { processLocally: false }); // Clear client overlays
 
@@ -489,25 +566,6 @@ export const handleIncomingPacket = (packet: any, rawSourceIp?: string) => {
         playerId,
       });
 
-      // Send FULL state sync
-      const syncPacket = {
-        type: NETWORK.SYNC_STATE,
-        roomCode: state.roomCode,
-        players: state.players,
-        currentRound: state.currentRound,
-        totalRounds: state.totalRounds,
-        roles: state.roles,
-        policeIndex: state.policeIndex,
-        kingIndex: state.kingIndex,
-        thiefIndex: state.thiefIndex,
-        advisorIndex: state.advisorIndex,
-        isRoundActive: state.isRoundActive,
-        stake: state.stake,
-        scores: ChorPoliceEngine.state.scores,
-        gamePhase: state.gamePhase,
-        quizState: QuizEngine.state,
-      };
-      
       GameSessionTransport.sendToPeer(sourceIp, syncPacket);
       if (isLobbyPresenceToastAllowed(state)) {
         toast.info("Player reconnected", `${player?.name} joined back.`);
@@ -595,7 +653,18 @@ export const handleIncomingPacket = (packet: any, rawSourceIp?: string) => {
   if (packet.type === NETWORK.PLAYER_RECONNECTED) {
     console.log(`[RECONNECT] success resume matchId=${packet.matchId} for player=${packet.playerId}`);
     console.log("[LAN][MATCH] Reconnect succeeded, no penalty");
-    store.dispatch(resolveReconnectSuccess());
+    // BUG-21: only clear the overlay for the player who actually came back —
+    // a different player's window (or a host_lost overlay for someone else)
+    // must stay up. "host" overlays clear when the host acks THIS device.
+    const rc = store.getState().reconnect;
+    const localId = store.getState().session.localPlayerId;
+    const clearsOverlay =
+      !rc.disconnectedPlayerId ||
+      rc.disconnectedPlayerId === packet.playerId ||
+      (rc.disconnectedPlayerId === "host" && packet.playerId === localId);
+    if (clearsOverlay) {
+      store.dispatch(resolveReconnectSuccess());
+    }
     return;
   }
 
@@ -615,7 +684,10 @@ export const handleIncomingPacket = (packet: any, rawSourceIp?: string) => {
     store.dispatch(resolveReconnectFailed());
     
     // Handle settlement locally for this client
-    if (matchId && !matchSettlementLedger[matchId]?.settled) {
+    // BUG-25 / financial correctness: settle at most once, and only for the
+    // match this device is actually in (a late packet for an older match must
+    // never refund or forfeit coins in the current one).
+    if (shouldApplyDismissalSettlement(matchSettlementLedger, matchId, economy.matchId)) {
       const localId = store.getState().session.localPlayerId;
       if (localId === faultyPlayerId) {
         const state = store.getState().session;
@@ -651,6 +723,7 @@ export const handleIncomingPacket = (packet: any, rawSourceIp?: string) => {
         refundedPlayerIds: localId !== faultyPlayerId ? [localId!] : [],
         penalizedPlayerIds: localId === faultyPlayerId ? [localId!] : []
       };
+      pruneLedger(matchId);
     }
 
     toast.error("Match Dismissed", `${faultyPlayerName} failed to reconnect.`);
@@ -755,9 +828,17 @@ export const startHeartbeat = (isHost: boolean) => {
             matchId
           };
 
+          // Mark the seat as reconnecting so UI + reconnect bookkeeping agree.
+          store.dispatch(setPlayerConnectionStatus({ playerId, status: "RECONNECTING" }));
+
           // Update host state and broadcast to everyone else
           handleIncomingPacket(reconnectPacket); // Process locally to show overlay on host
           broadcastPacket(reconnectPacket, { processLocally: false });
+
+          if (reconnectTimers.has(playerId)) {
+            clearTimeout(reconnectTimers.get(playerId));
+            reconnectTimers.delete(playerId);
+          }
 
           // Set timeout to dismiss match
           const timer = setTimeout(() => {
@@ -809,6 +890,11 @@ export const startHeartbeat = (isHost: boolean) => {
         };
 
         handleIncomingPacket(reconnectPacket);
+
+        if (reconnectTimers.has("host")) {
+          clearTimeout(reconnectTimers.get("host"));
+          reconnectTimers.delete("host");
+        }
 
         const timer = setTimeout(() => {
           const state = store.getState().session;

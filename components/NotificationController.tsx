@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { AppState } from "react-native";
+import { AppState, InteractionManager } from "react-native";
 import { usePathname, useRouter } from "expo-router";
 
 import { toast } from "@/components/feedback/toast";
@@ -123,7 +123,12 @@ export default function NotificationController() {
       setPermissionGranted(granted);
     };
 
-    init();
+    // STARTUP: channel setup + scheduling ~30 notifications is deferred until
+    // the first (Home) frame and its interactions are done; it still runs on
+    // every launch, just not in front of the user.
+    const initTask = InteractionManager.runAfterInteractions(() => {
+      void init();
+    });
 
     const sub = AppState.addEventListener("change", (state) => {
       if (state === "active") {
@@ -136,6 +141,7 @@ export default function NotificationController() {
 
     return () => {
       sub.remove();
+      initTask.cancel();
       notificationService.cleanup();
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps

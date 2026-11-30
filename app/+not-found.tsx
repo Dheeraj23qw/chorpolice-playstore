@@ -1,6 +1,6 @@
 import React from "react";
 import { View, TouchableOpacity } from "react-native";
-import { Hammer, Construction,  ChevronLeft } from "lucide-react-native";
+import { Hammer, Construction,  ChevronLeft } from "@/components/icons/lucide";
 import { useRouter } from "expo-router";
 import { rf } from "@/utils/responsive";
 import { Text } from "@/components/Text";

@@ -279,6 +279,12 @@ export const sessionSlice = createSlice({
         if (!state.localAvatarId || state.localAvatarId === 1) {
           state.localAvatarId = localPlayer.avatarId;
         }
+        // BUG-FIX (P0): the host issues a per-seat sessionToken on join, but the
+        // client never stored it, so every RECONNECT_REQUEST carried
+        // `sessionToken: null` and was rejected as "invalid_identity".
+        if (!state.isHost && localPlayer.sessionToken) {
+          state.sessionToken = localPlayer.sessionToken;
+        }
       } else if (state.localPlayerId) {
         // console.warn(`[LAN_ORCH] [REDUX] Local player ${state.localPlayerId} NOT in received list!`);
       }
@@ -362,6 +368,16 @@ export const sessionSlice = createSlice({
     // ── Economy Reducers ──
 
     initMatchEconomy: (state, action: PayloadAction<{ matchId: string; stakeAmount: number }>) => {
+      // BUG-FIX (P0): re-initialising the SAME match (e.g. SYNC_STATE after a
+      // reconnect) used to reset stakeDebited=false, causing useCPEconomy to
+      // debit the stake a second time, and reset SETTLED back to PENDING
+      // (double payout). Same matchId → keep the ledger as-is.
+      if (state.economy.matchId && state.economy.matchId === action.payload.matchId) {
+        if (!state.economy.stakeDebited && action.payload.stakeAmount >= 0) {
+          state.economy.stakeAmount = action.payload.stakeAmount;
+        }
+        return;
+      }
       state.economy.matchId = action.payload.matchId;
       state.economy.stakeAmount = action.payload.stakeAmount;
       state.economy.stakeDebited = false;

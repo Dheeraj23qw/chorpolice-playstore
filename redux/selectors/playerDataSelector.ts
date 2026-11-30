@@ -1,6 +1,6 @@
 // redux/slices/selectors.ts
 import { createSelector } from "@reduxjs/toolkit";
-import { RootState } from "../store";
+import type { RootState } from "../store";
 
 // Select the entire player state
 const selectPlayerState = (state: RootState) => state.player;

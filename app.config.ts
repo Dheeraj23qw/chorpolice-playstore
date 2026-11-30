@@ -5,7 +5,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
   name: "Chor Police",
   slug: "chorpolice",
-  version: "7.5.0",
+  version: "7.7.0",
   platforms: ["android"],
   orientation: "portrait",
   scheme: "chorpolice",
@@ -24,7 +24,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     userInterfaceStyle: "dark",
     allowBackup: false,
     softwareKeyboardLayoutMode: "pan",
-    versionCode: 111,
+    versionCode: 112,
     googleServicesFile:
       process.env.GOOGLE_SERVICES_JSON || "./google-services.json",
     permissions: [
@@ -51,6 +51,10 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   },
   plugins: [
     "./plugins/withAndroidNearbyFixed.ts",
+    // APP-SIZE: R8 optimizer + resource-shrinker keep rules for RN assets.
+    "./plugins/withR8Optimization.ts",
+    // APP-SIZE: pixel-identical lossless WebP launcher/splash bitmaps.
+    "./plugins/withLosslessWebpBitmaps.ts",
     "expo-router",
     "expo-asset",
     "expo-font",
@@ -111,7 +115,8 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
       {
         android: {
           enableHermes: true,
-          enableProguardInReleaseBuilds: true,
+          enableMinifyInReleaseBuilds: true,
+          // Safe: plugins/withR8Optimization.ts keeps every resource RN loads by name.
           enableShrinkResourcesInReleaseBuilds: true,
           compileSdkVersion: 36,
           targetSdkVersion: 36,
@@ -123,8 +128,11 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
             "-keep class com.google.firebase.** { *; }\n" +
             "-keep class expo.modules.notifications.** { *; }\n" +
             "-keep class com.dieam.reactnativepushnotification.** { *; }\n" +
-            "-dontwarn com.google.firebase.ktx.**\n" +
-            "-dontwarn com.google.firebase.installations.ktx.**",
+            // BUILD-FIX: the broad firebase keep rule retains the Kotlin-extension
+            // InstallationsKt, which references com.google.firebase.ktx.Firebase —
+            // removed from current firebase-common. Without this R8 fails with
+            // "Missing class com.google.firebase.ktx.Firebase". Unused at runtime.
+            "-dontwarn com.google.firebase.ktx.**",
           packagingOptions: {
             pickFirst: ["**/libc++_shared.so"],
             exclude: [

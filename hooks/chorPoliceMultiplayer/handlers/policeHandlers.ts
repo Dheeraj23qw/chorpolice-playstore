@@ -4,6 +4,16 @@ import { AudioEngine } from "@/audio/audioEngine";
 import { ChorPoliceEngine } from "@/service/ChorPoliceEngine";
 import { setMyRole as setReduxMyRole, setGamePhase as setReduxGamePhase } from "@/redux/reducers/sessionSlice";
 import { CP_FLOW_TIMINGS } from "@/constants/cpFlowTimings";
+import * as Haptics from "expo-haptics";
+
+/** Fire-and-forget haptic; never throws (unsupported devices just no-op). */
+const buzz = (fn: () => Promise<void>) => {
+  try {
+    void fn().catch(() => undefined);
+  } catch {
+    /* no haptics engine */
+  }
+};
 
 export const handleRoundResult = (packet: any, context: CPMultiplayerContext) => {
   const { 
@@ -19,6 +29,7 @@ export const handleRoundResult = (packet: any, context: CPMultiplayerContext) =>
   // 🛡️ Timer Safety: Clear existing timers to prevent overlapping round-end sequences
   refs.timerRefs.current.forEach(clearTimeout);
   refs.timerRefs.current = [];
+  AudioEngine.stop("timer"); // never leave the suspense tick looping
 
   refs.roundStartPendingRef.current = false;
   setAreCardsClickable(false);
@@ -56,14 +67,23 @@ export const handleRoundResult = (packet: any, context: CPMultiplayerContext) =>
   // Stage 1 (t = 0): board freezes; the 2 unselected cards smash out of the
   // phone in random directions while the selected card stays in its slot.
   setMysteryRevealStep(1);
+  // EXCITEMENT: physical hit as the two other cards smash off the board.
+  buzz(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium));
 
   // Stage 2 (t = FREEZE): after the freeze window the selected card travels
   // to the center of the board — still covered.
   const T_RISE = CP_FLOW_TIMINGS.MYSTERY_FREEZE_MS;
   const tRise = setTimeout(() => {
     setMysteryRevealStep(2);
+    buzz(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light));
   }, T_RISE);
   refs.timerRefs.current.push(tRise);
+
+  // EXCITEMENT: ticking suspense while the chosen card waits at the center.
+  const tSuspense = setTimeout(() => {
+    AudioEngine.play("timer", "gameplay");
+  }, T_RISE + CP_FLOW_TIMINGS.MYSTERY_RISE_MS);
+  refs.timerRefs.current.push(tSuspense);
 
   // Stage 3: Flip ONLY the selected mystery card after it settles at center.
   const T_FLIP =
@@ -76,7 +96,9 @@ export const handleRoundResult = (packet: any, context: CPMultiplayerContext) =>
       next[mysteryPhysIndex] = true;
       return next;
     });
+    AudioEngine.stop("timer");
     AudioEngine.play("select", "ui");
+    buzz(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy));
   }, T_FLIP);
   refs.timerRefs.current.push(tFlip);
 
@@ -86,6 +108,13 @@ export const handleRoundResult = (packet: any, context: CPMultiplayerContext) =>
     setPopupIndex(5);
     setRevealData({ role: pickedRole, isCorrect: packet.correct, index: mysteryIndex });
     AudioEngine.play(packet.correct ? "win" : "lose", "gameplay");
+    buzz(() =>
+      Haptics.notificationAsync(
+        packet.correct
+          ? Haptics.NotificationFeedbackType.Success
+          : Haptics.NotificationFeedbackType.Error,
+      ),
+    );
   }, T_CINEMATIC);
   refs.timerRefs.current.push(tCinematic);
 
@@ -99,6 +128,7 @@ export const handleRoundResult = (packet: any, context: CPMultiplayerContext) =>
   // 5. Final transition to next phase (Video / Quiz)
   const T_NEXT = T_RESULT + 3000; // Hold final result for 3 seconds
   const tNextPhase = setTimeout(() => {
+    AudioEngine.stop("timer");
     setIsDynamicPopUp(false);
     setShowTableButton(true);
 

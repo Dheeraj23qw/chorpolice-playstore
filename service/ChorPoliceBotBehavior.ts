@@ -1,5 +1,6 @@
 import { MODES } from "../constants/Networking";
 import { dispatchPacket, subscribeToDispatch } from "@/service/packetDispatcher";
+import { botThinkDelayMs, chooseBotPoliceGuess } from "@/service/chorPoliceRules";
 
 type GetGameState = () => any | null;
 let getGameState: GetGameState | null = null;
@@ -103,16 +104,15 @@ export const ChorPoliceBotBehavior = {
        * Since we are now triggered precisely at the start of the police turn,
        * we only need a natural thinking delay.
        */
-      const totalDelay = 1200 + Math.floor(Math.random() * 1200);
+      const totalDelay = botThinkDelayMs();
 
       let guessPayload: any = { playerId: policeId };
 
-      if (investigationTargets && investigationTargets.length > 0) {
-        const pickedIdx = Math.floor(Math.random() * investigationTargets.length);
-        const pick = investigationTargets[pickedIdx];
-        guessPayload.targetId = pick.id;
-        guessPayload.mysteryIndex = pickedIdx; 
-        console.log(`[CP_MYSTERY] Bot selected mysteryIndex=${pickedIdx}`);
+      const pick = chooseBotPoliceGuess(investigationTargets ?? []);
+      if (pick) {
+        guessPayload.targetId = pick.targetId;
+        guessPayload.mysteryIndex = pick.mysteryIndex;
+        console.log(`[CP_MYSTERY] Bot selected mysteryIndex=${pick.mysteryIndex}`);
       } else {
         // Legacy fallback - find the logical mystery index if targets array is somehow missing
         const hiddenIndices = [0, 1, 2, 3].filter(i => i !== kingIndex && i !== policeIndex);

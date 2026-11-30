@@ -1,6 +1,6 @@
 import React from "react";
 import { View } from "react-native";
-import * as LucideIcons from "lucide-react-native";
+import * as LucideIcons from "@/components/icons/lucide";
 import { Text } from "@/components/Text";
 import { BlurView } from "expo-blur";
 

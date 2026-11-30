@@ -80,24 +80,43 @@ const startTcpServer = (): Promise<void> => {
             }
 
             console.log(`[TCP_DEBUG] CLIENT_CONNECTED ip=${ip}`);
+            // BUG-FIX (P1): a reconnecting client (same IP) used to replace the map
+            // entry, then the OLD socket's late 'close' deleted the NEW socket,
+            // silently cutting the host off from that player. Retire the old
+            // socket explicitly and make close/data handlers identity-checked.
+            const previous = state.clientSockets.get(ip);
+            if (previous && previous !== socket) {
+              try {
+                (previous as any).__explicitlyDestroyed = true;
+                previous.destroy();
+              } catch { }
+            }
             state.clientSockets.set(ip, socket);
             state.clientIps.add(ip);
             state.clientBuffers.set(ip, Buffer.alloc(0));
 
             socket.on("data", (data: any) => {
               if (isClosing) return;
+              if (state.clientSockets.get(ip) !== socket) return; // retired socket
               try {
                 const raw = Buffer.isBuffer(data) ? data : Buffer.from(data);
                 const existing = state.clientBuffers.get(ip) || Buffer.alloc(0);
-                const [packets, remaining] = extractFrames(Buffer.concat([existing, raw]));
+                const [packets, remaining, overflow] = extractFrames(Buffer.concat([existing, raw]));
                 state.clientBuffers.set(ip, remaining);
                 packets.forEach(env => packetHandler?.(env.packet, ip));
+                if (overflow) {
+                  // BUG-24: stream desynchronised — drop it; the client reconnects.
+                  console.warn(`[TCP_DEBUG] FRAME_OVERFLOW ip=${ip} — closing socket`);
+                  (socket as any).__explicitlyDestroyed = true;
+                  socket.destroy();
+                }
               } catch (e) {
                 console.warn("[TCP_DEBUG] DATA_PARSE_ERROR", e);
               }
             });
             socket.on("close", () => {
               console.log(`[TCP_DEBUG] CLIENT_SOCKET_CLOSE ip=${ip}`);
+              if (state.clientSockets.get(ip) !== socket) return; // a newer socket owns this IP
               state.clientSockets.delete(ip);
               state.clientBuffers.delete(ip);
               state.clientIps.delete(ip);
@@ -268,9 +287,23 @@ export const GameSessionTransport = {
           });
           tcpServer.removeAllListeners();
           
+          // BUG-FIX (P0): previously both the close callback AND the 800ms
+          // fallback ran cleanup(). Server.close() frequently emits 'close'
+          // synchronously, so the fallback fired ~800ms later — after a new
+          // session had already started — and wiped packetHandler/isHost/sockets
+          // of the NEW session (host stops processing packets after re-hosting).
           const closeSuccess = await new Promise<boolean>(resolve => {
-            tcpServer.close(() => { cleanup(); resolve(true); });
-            setTimeout(() => { cleanup(); resolve(false); }, 800);
+            let settled = false;
+            let fallback: ReturnType<typeof setTimeout> | null = null;
+            const finish = (ok: boolean) => {
+              if (settled) return;
+              settled = true;
+              if (fallback) { clearTimeout(fallback); fallback = null; }
+              cleanup();
+              resolve(ok);
+            };
+            fallback = setTimeout(() => finish(false), 800);
+            tcpServer.close(() => finish(true));
           });
           
           tcpServer = null;
@@ -287,11 +320,22 @@ export const GameSessionTransport = {
         return false;
       } finally {
         isClosing = false;
-        pendingServerStopPromise = null;
       }
     })();
 
-    return pendingServerStopPromise;
+    // BUG-FIX (P0): when there is no server, the async body above completes
+    // SYNCHRONOUSLY, so clearing `pendingServerStopPromise` inside its `finally`
+    // ran BEFORE this assignment. The variable then kept a resolved promise
+    // forever and every later stop() returned it without doing anything:
+    // servers kept listening, sockets were never destroyed after leaving a
+    // lobby/match, re-hosting reused stale peers, and reconnectToHost never tore
+    // down the dead socket. Clear it asynchronously, and only if still current.
+    const stopPromise = pendingServerStopPromise;
+    stopPromise.finally(() => {
+      if (pendingServerStopPromise === stopPromise) pendingServerStopPromise = null;
+    });
+
+    return stopPromise;
   },
 
   setHostIp: (hostIp: string | null, hostPort?: number) => {
@@ -332,18 +376,29 @@ export const GameSessionTransport = {
   sendToHost: (packet: any) => {
     if (!state.hostIp || isClosing) return;
     const framed = framePacket(packet); const sid = currentSessionId;
-    if (client.clientSocket && !client.clientSocket.destroyed) {
-      safeSend(client.clientSocket, framed, `host`, sid);
-    } else {
+    const hasSocket = !!client.clientSocket && !client.clientSocket.destroyed;
+    // Fast path: socket is open — send immediately.
+    if (hasSocket && safeSend(client.clientSocket, framed, `host`, sid)) return;
+
+    // Socket missing → (re)connect. Socket present but still "opening" → just wait.
+    if (!hasSocket) {
       connectToHost(client, state.hostIp, state.listeningPort, state.clientSockets, () => state.hostIp, packetHandler);
-      const hip = state.hostIp;
-      [300, 800].forEach(d => setTimeout(() => {
-        // Triple-guard retry: session must match, hostIp must match, not closing
-        if (isClosing || currentSessionId !== sid || state.hostIp !== hip) return;
-        if (client.clientSocket && !client.clientSocket.destroyed)
-          safeSend(client.clientSocket, framed, `host-retry`, sid);
-      }, d));
     }
+
+    // BUG-FIX (P1): retries used to fire at BOTH 300ms and 800ms whenever the
+    // socket was usable, delivering the same packet twice (duplicate guesses,
+    // duplicate joins). They also never retried when the socket existed but was
+    // still connecting, silently dropping the packet. Now: retry until the FIRST
+    // successful write, then stop.
+    const hip = state.hostIp;
+    let delivered = false;
+    [300, 800, 1500].forEach(d => setTimeout(() => {
+      // Triple-guard retry: session must match, hostIp must match, not closing
+      if (delivered || isClosing || currentSessionId !== sid || state.hostIp !== hip) return;
+      if (client.clientSocket && !client.clientSocket.destroyed) {
+        delivered = safeSend(client.clientSocket, framed, `host-retry`, sid);
+      }
+    }, d));
   },
 
   sendToPeer: (ip: string, packet: any) => {

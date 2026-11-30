@@ -3,7 +3,7 @@ import { Modal, View, Pressable, StyleSheet } from "react-native";
 import Animated, { useAnimatedStyle } from "react-native-reanimated";
 import { LinearGradient } from "expo-linear-gradient";
 import { BlurView } from "expo-blur";
-import { Ionicons } from "@expo/vector-icons";
+import Ionicons from "@expo/vector-icons/Ionicons";
 
 import { useSpinWheel } from "@/features/SpinWheel/useSpinWheel";
 import SpinWheelView from "@/features/SpinWheel/SpinWheelView";

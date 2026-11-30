@@ -6,7 +6,9 @@
 
 [![Google Play Store](https://img.shields.io/badge/Google_Play-1,000%2B_Downloads-brightgreen?style=for-the-badge&logo=googleplay)](https://play.google.com/store/apps/details?id=com.dheeraj.chorpolice)
 [![Rating](https://img.shields.io/badge/Rating-4.4_★_Stars-yellow?style=for-the-badge&logo=googleplay)](https://play.google.com/store/apps/details?id=com.dheeraj.chorpolice)
-[![Production Version](https://img.shields.io/badge/Production_Release-v7.5.0_(Build_110)-blue?style=for-the-badge)](file:///c:/Users/rahul/work/chorpolice-1/chorpolice/app.config.ts)
+[![Production Version](https://img.shields.io/badge/Production_Release-v7.7.0_(Build_112)-blue?style=for-the-badge)](app.config.ts)
+[![Download Size](https://img.shields.io/badge/Play_Download-25.9_MB_(−4.1_MB)-brightgreen?style=for-the-badge&logo=googleplay)](https://play.google.com/store/apps/details?id=com.dheeraj.chorpolice)
+[![Tests](https://img.shields.io/badge/Tests-88_passing-success?style=for-the-badge&logo=jest)](#-testing)
 [![Expo SDK](https://img.shields.io/badge/Expo-SDK_56-000000?style=for-the-badge&logo=expo)](https://expo.dev)
 [![React Native](https://img.shields.io/badge/React_Native-0.85-61DAFB?style=for-the-badge&logo=react)](https://reactnative.dev)
 [![Hermes Engine](https://img.shields.io/badge/JavaScript_Engine-Hermes-F34B7D?style=for-the-badge)](https://hermesengine.dev)
@@ -23,6 +25,37 @@
 **Chor Police** is an open-source, high-performance mobile remake of the iconic Indian paper-and-pencil strategy game *"Raja Mantri Chor Sipahi"*. 
 
 Rather than relying on central cloud servers (e.g. Firebase, AWS, WebSockets), **Chor Police** features an autonomous **Peer-to-Peer (P2P) Local Networking Architecture** built directly on native Android TCP sockets. One mobile device assumes the role of an authoritative TCP socket server, orchestrating real-time state synchronization, fault tolerance, and AI bot fallback across 4 connected physical devices over local Wi-Fi or mobile Hotspot — **with zero cellular data or internet connection required**.
+
+---
+
+## 🆕 What's New in v7.7.0
+
+### 🎮 Gameplay
+- **Real shell-game investigation:** the three mystery cards (Thief / Advisor / Joker) are shown face-up, covered, then **swapped**. Round 1 has 3 slow swaps, rising to 6 fast swaps by round 4. The police now wins by **tracking the Thief**, not by luck. The swap sequence is derived deterministically from the round + host target order, so every device shows the same shuffle.
+- **Cinematic reveal:** haptics on the smash-out, rise, flip and result, plus a suspense tick while the chosen card waits at the centre.
+- **Match awards:** 🕵️ Sharpest Detective, 🦹 Master Thief, 🃏 Fooled by the Joker, 👑 Born Royalty. Every device computes the same awards from the same round history.
+- **One-tap Play Again** and the new **Quick Play** mode.
+- **Instant startup:** the app opens straight to Home, with no splash animation, intro video or forced wait.
+
+### 📦 Smaller and faster (measured)
+| Metric (Google Play, arm64) | Before | v7.7.0 |
+|---|---:|---:|
+| Size for new installs | 30.0 MB | **25.9 MB (−4.1 MB)** |
+| Time to download | 17 s | **15 s** |
+| JS bundle (Hermes) | 7.05 MB | **5.70 MB (−19%)** |
+| Dex (code) | 8.85 MiB | **6.51 MiB (−26%)** |
+
+How: per-icon imports (the barrel imports pulled in ~1,700 icons and 19 icon fonts), R8 code optimization, resource shrinking with keep rules for runtime-loaded assets, and pixel-identical lossless WebP launcher and splash images.
+
+### 🛡️ Reliability and security (30+ issues fixed)
+- **TCP transport:** `stop()` no longer becomes a permanent no-op; a stale timer can't wipe a re-hosted session; reconnecting sockets aren't dropped; every client→host packet is delivered exactly once.
+- **Reconnect works end to end:** identity-based validation (room + match + seat + host-issued token), a `SYNC_STATE` routed to the engine, and gameplay packets deferred (not dropped) during reconnect.
+- **Wallet integrity:** no double stake debit or payout on re-sync; settlement applies at most once and only to the current match.
+- **Security:** each client receives only its own reconnect token; the police guess is authorised from host state and the bound connection; oversized TCP frames close the stream.
+- **Updates:** fixed a prompt that offered newer builds a "downgrade"; fixed the inverted multiplayer version gate; added network timeouts and a stuck-button fix.
+- **Crash recovery:** the error boundary tears down a crashed match (notifies peers, stops TCP), adds **Restart App**, and detects crash loops.
+
+Full details: [`CHOR_POLICE_COMPLETE_BUG_REGISTER.md`](CHOR_POLICE_COMPLETE_BUG_REGISTER.md) · [`CHOR_POLICE_APP_SIZE_OPTIMIZATION.md`](CHOR_POLICE_APP_SIZE_OPTIMIZATION.md) · [`CHOR_POLICE_FINAL_ENGINEERING_AUDIT.md`](CHOR_POLICE_FINAL_ENGINEERING_AUDIT.md)
 
 ---
 
@@ -56,7 +89,8 @@ TCP is a streaming byte-oriented protocol without inherent message boundaries. O
 ### 2. 🔄 Fault-Tolerant Reconnection Engine (`reconnectSlice.ts`)
 - **Active Discovery & Retries**: 15-second client and 60-second host reconnection windows with global UI countdown overlays (`GlobalReconnectOverlay`).
 - **State Reconciliation (`SYNC_STATE`)**: Automatically streams complete round snapshots (`roles`, `gamePhase`, `scores`, `currentRound`) upon client rejoin.
-- **Financial Escrow Guard (`matchSettlementLedger`)**: Executes coin forfeits for quitting players while guaranteeing automated refunds to innocent peers.
+- **Identity-Based Reconnect Authorization (`reconnectValidation.ts`)**: Room + match + seat + host-issued session token (each client only ever receives its own token).
+- **Financial Escrow Guard (`settlementLedger.ts`)**: Settles each match at most once and only for the current match; executes coin forfeits for quitting players while guaranteeing refunds to innocent peers.
 
 ### 3. 🤖 Human-in-the-Loop AI Bot Fallback (`ChorPoliceBotBehavior.ts`)
 - Dynamically fills empty room seats or disconnected player slots with AI bots.
@@ -133,7 +167,7 @@ sequenceDiagram
 
 ## 🎮 12-Phase State Machine Lifecycle
 
-The core game logic ([`ChorPoliceEngine.ts`](file:///c:/Users/rahul/work/chorpolice-1/chorpolice/service/ChorPoliceEngine.ts)) transitions deterministically through 12 execution phases:
+The core game logic ([`ChorPoliceEngine.ts`](service/ChorPoliceEngine.ts)) transitions deterministically through 12 execution phases:
 
 ```mermaid
 stateDiagram-v2
@@ -173,13 +207,18 @@ chorpolice/
 │   │   ├── GameSessionTransport.ts   # Session socket registry & safeSend() write guard
 │   │   ├── HeartbeatService.ts       # 3s PING/PONG keepalive & AP isolation detector
 │   │   ├── LobbyPacketHandler.ts     # Handshake, room validation & bot-to-human slot swap
+│   │   ├── reconnectValidation.ts    # Identity-based reconnect authorization
+│   │   ├── playerRedaction.ts        # Per-peer player lists (token privacy)
 │   │   └── normalizePeerIp.ts        # IPv6 / port normalization helper
 │   ├── ChorPoliceEngine.ts           # Master 12-phase finite state machine & scoring
 │   ├── ChorPoliceBotBehavior.ts      # AI bot decision engine & thinking delay
 │   ├── HostIpDetector.ts             # Multicast/Hotspot interface IPv4 scanner
 │   ├── lanLobbyCoordinator.ts        # High-level host/join coordinator
 │   ├── lanGameService.ts             # In-game packet router & reconnection manager
-│   └── PacketRouter.ts               # Open-Closed Principle (OCP) packet dispatcher
+│   ├── PacketRouter.ts               # Open-Closed Principle (OCP) packet dispatcher
+│   ├── settlementLedger.ts           # Idempotent, current-match-only coin settlement
+│   ├── cpGuessAuthorization.ts       # Police-guess authorization (authoritative host state)
+│   └── matchAwards.ts                # Deterministic end-of-match awards
 │
 ├── redux/                            # ── Global State Management ──
 │   ├── reducers/
@@ -211,7 +250,9 @@ chorpolice/
 │   └── chor-police-mp/index.tsx      # Main gameplay screen route
 │
 ├── plugins/                          # ── Custom Expo Config Plugins ──
-│   └── withAndroidNearbyFixed.ts     # Injects NEARBY_WIFI_DEVICES into AndroidManifest.xml
+│   ├── withAndroidNearbyFixed.ts     # Injects NEARBY_WIFI_DEVICES into AndroidManifest.xml
+│   ├── withR8Optimization.ts         # R8 optimizer + resource-shrinker keep rules
+│   └── withLosslessWebpBitmaps.ts    # Pixel-identical lossless WebP launcher/splash
 │
 └── docs/                             # ── Technical Documentation ──
     ├── LAN_PROJECT_DOCUMENTATION.md  # 60+ file complete architecture reference
@@ -263,8 +304,23 @@ To build a signed Android App Bundle (`.aab`) for Google Play Store deployment:
 eas build --platform android --profile production
 
 # Publish Over-The-Air (OTA) Instant Update
-eas update --branch production --message "Release update v7.5.0"
+eas update --branch production --message "Fix: …"
 ```
+
+> OTA updates reach only builds with the **same app version** (`runtimeVersion: appVersion`).
+> Signing credentials are **EAS-managed**; never commit keystores or `credentials.json`.
+
+---
+
+## 🧪 Testing
+
+```bash
+npm test          # 88 Jest tests: TCP transport races, reconnect auth, token redaction,
+                  # settlement ledger, shell-game determinism, awards, update checks, crash recovery
+npx tsc --noEmit  # type-check
+```
+
+Native modules are replaced by in-memory fakes in `__mocks__/`, so transport and economy logic run without a device.
 
 ---
 

@@ -1,13 +1,14 @@
 {
   "name": "chorpolice",
   "main": "expo-router/entry",
-  "version": "7.5.0",
+  "version": "7.7.0",
   "scripts": {
     "start": "expo start",
     "android": "expo run:android",
     "clean": "npx rimraf node_modules android/build .expo && npm install",
     "lint": "expo lint -- --no-error-on-unmatched-pattern",
     "ts:check": "tsc --noEmit",
+    "test": "jest --ci --forceExit",
     "prebuild": "npx expo prebuild",
     "build:android:debug": "npx expo run:android --variant debug",
     "build:ios:debug": "npx expo run:ios --configuration Debug",

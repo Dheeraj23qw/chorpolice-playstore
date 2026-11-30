@@ -1,9 +1,18 @@
 import { useState, useCallback, useEffect, useMemo, useRef } from "react";
 import { useSelector } from "react-redux";
-import { RootState } from "@/redux/store";
-import { OfflinePlayer } from "@/redux/reducers/offlineSessionSlice";
+import type { RootState } from "@/redux/store";
+import {
+  OfflinePlayer,
+  OfflineMode,
+  selectActiveOfflinePlayers,
+  selectActiveOfflineRounds,
+  selectOfflineMode,
+  selectQuickPlayMatchId,
+} from "@/redux/reducers/offlineSessionSlice";
 import { AudioEngine } from "@/audio/audioEngine";
 import { CP_FLOW_TIMINGS } from "@/constants/cpFlowTimings";
+import { dealRound, planBotPoliceGuess, scoreRound } from "@/service/chorPoliceRules";
+import { createGenerationGuard } from "@/utils/generationGuard";
 
 export type OfflineGamePhase = "idle" | "dealing" | "public_reveal" | "investigation_shuffle" | "police_turn" | "result";
 
@@ -20,6 +29,10 @@ export interface RoundResult {
 
 export interface OfflineGameContext {
   players: OfflinePlayer[];
+  mode: OfflineMode;
+  isQuickPlay: boolean;
+  /** False while a bot is Police: the human cannot tap the mystery cards. */
+  canHumanGuess: boolean;
   phase: OfflineGamePhase;
   roles: string[];
   clickedIndex: number | null;
@@ -41,10 +54,15 @@ export interface OfflineGameContext {
   nextRound: () => void;
 }
 
+const ALL_HUMAN = [false, false, false, false];
+
 export const useOfflineChorPolice = (): OfflineGameContext => {
-  const players = useSelector((state: RootState) => state.offlineSession.players);
-  const totalRounds = useSelector((state: RootState) => state.offlineSession.totalRounds);
-  
+  const players = useSelector((state: RootState) => selectActiveOfflinePlayers(state));
+  const totalRounds = useSelector((state: RootState) => selectActiveOfflineRounds(state));
+  const mode = useSelector((state: RootState) => selectOfflineMode(state));
+  const matchId = useSelector((state: RootState) => selectQuickPlayMatchId(state));
+  const isQuickPlay = mode === "quick_play";
+
   const [phase, setPhase] = useState<OfflineGamePhase>("idle");
   const [currentRound, setCurrentRound] = useState(1);
   const [roles, setRoles] = useState<string[]>([]);
@@ -59,63 +77,80 @@ export const useOfflineChorPolice = (): OfflineGameContext => {
   const [mysteryRevealStep, setMysteryRevealStep] = useState(0);
   const [result, setResult] = useState<RoundResult | null>(null);
   const revealTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  const botTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  /** Bumped on every new round / match: callbacks from an older one are ignored. */
+  const guardRef = useRef<ReturnType<typeof createGenerationGuard> | null>(null);
+  if (!guardRef.current) guardRef.current = createGenerationGuard();
+  const guard = guardRef.current;
+  const playersRef = useRef(players);
+  playersRef.current = players;
 
-  useEffect(() => {
-    return () => {
-      if (revealTimeoutRef.current) {
-        clearTimeout(revealTimeoutRef.current);
-        revealTimeoutRef.current = null;
-      }
-    };
-  }, []);
-
-  const initRoles = useCallback(() => {
+  const clearTimers = useCallback(() => {
     if (revealTimeoutRef.current) {
       clearTimeout(revealTimeoutRef.current);
       revealTimeoutRef.current = null;
     }
+    if (botTimeoutRef.current) {
+      clearTimeout(botTimeoutRef.current);
+      botTimeoutRef.current = null;
+    }
+  }, []);
 
-    const baseRoles = ["King", "Advisor", "Thief", "Police"];
-    const shuffled = [...baseRoles].sort(() => Math.random() - 0.5);
-    
-    const pIdx = shuffled.indexOf("Police");
-    const kIdx = shuffled.indexOf("King");
-    const tIdx = shuffled.indexOf("Thief");
-    const aIdx = shuffled.indexOf("Advisor");
+  useEffect(() => clearTimers, [clearTimers]);
 
-    setRoles(shuffled);
-    setPoliceIndex(pIdx);
-    setKingIndex(kIdx);
-    setThiefIndex(tIdx);
-    setAdvisorIndex(aIdx);
-    
-    // Setup investigation targets: Thief, Advisor, and a fake Joker
-    const targets: InvestigationTarget[] = [
-      { id: "target_thief", role: "Thief", playerIndex: tIdx },
-      { id: "target_advisor", role: "Advisor", playerIndex: aIdx },
-      { id: "target_joker", role: "Joker", playerIndex: null }, // Joker has no player
-    ];
-    // Shuffle the targets so they are in random positions
-    setInvestigationTargets([...targets].sort(() => Math.random() - 0.5));
+  const initRoles = useCallback(() => {
+    clearTimers();
+    guard.next();
+
+    // Shared rules: uniform for Pass & Play; 1 human + 3 bots uses the
+    // single-player rule (human is Police exactly 50% of the time).
+    const seats = playersRef.current;
+    const deal = dealRound(seats.length === 4 ? seats.map((p) => !!p.isBot) : ALL_HUMAN);
+
+    setRoles(deal.roles);
+    setPoliceIndex(deal.policeIndex);
+    setKingIndex(deal.kingIndex);
+    setThiefIndex(deal.thiefIndex);
+    setAdvisorIndex(deal.advisorIndex);
+    setInvestigationTargets(deal.investigationTargets);
 
     setClickedIndex(null);
     setClickedTargetId(null);
     setResult(null);
     setMysteryRevealStep(0);
-  }, []);
+  }, [clearTimers, guard]);
 
-  useEffect(() => {
+  const resetGame = useCallback(() => {
     initRoles();
+    setPhase("idle");
+    setCurrentRound(1);
+    setScores([0, 0, 0, 0]);
   }, [initRoles]);
+
+  // Mount, and every new Quick Play match (start / rematch): a completely fresh
+  // match. Pass & Play has matchId null, so this runs once on mount.
+  useEffect(() => {
+    resetGame();
+  }, [matchId, resetGame]);
 
   const handlePlay = useCallback(() => {
     if (phase !== "idle") return;
     setPhase("dealing");
   }, [phase]);
 
-  const handlePoliceGuess = useCallback((targetId: string, playerIndex: number | null) => {
-    if (phase !== "police_turn") return;
-    
+  // Quick Play: no "pass the phone" pause; each round deals immediately.
+  useEffect(() => {
+    if (isQuickPlay && phase === "idle" && roles.length === 4) {
+      setPhase("dealing");
+    }
+  }, [isQuickPlay, phase, roles]);
+
+  const policeIsBot = policeIndex !== null && !!players[policeIndex]?.isBot;
+  const canHumanGuess = !policeIsBot;
+
+  const submitGuess = useCallback((targetId: string, playerIndex: number | null) => {
+    if (phase !== "police_turn" || clickedTargetId !== null) return;
+
     const target = investigationTargets.find(t => t.id === targetId);
     if (!target) return;
 
@@ -126,23 +161,10 @@ export const useOfflineChorPolice = (): OfflineGameContext => {
 
     setClickedTargetId(targetId);
     setClickedIndex(playerIndex);
-    
+
     const isCorrect = target.role === "Thief";
     const winner = isCorrect ? "police" : "thief";
-    
-    // Points logic
-    const roundPoints = [0, 0, 0, 0];
-    if (isCorrect) {
-      if (kingIndex !== null) roundPoints[kingIndex] = 1000;
-      if (advisorIndex !== null) roundPoints[advisorIndex] = 800;
-      if (policeIndex !== null) roundPoints[policeIndex] = 500;
-      if (thiefIndex !== null) roundPoints[thiefIndex] = 0;
-    } else {
-      if (kingIndex !== null) roundPoints[kingIndex] = 1000;
-      if (advisorIndex !== null) roundPoints[advisorIndex] = 800;
-      if (policeIndex !== null) roundPoints[policeIndex] = 0;
-      if (thiefIndex !== null) roundPoints[thiefIndex] = 500;
-    }
+    const roundPoints = scoreRound(roles, isCorrect);
 
     // Smash-out reveal sequence — identical to multiplayer:
     //   step 1 — board freezes; the 2 unselected cards smash off the phone.
@@ -152,49 +174,65 @@ export const useOfflineChorPolice = (): OfflineGameContext => {
     setMysteryRevealStep(1);
 
     const T_RISE = CP_FLOW_TIMINGS.MYSTERY_FREEZE_MS;
-    revealTimeoutRef.current = setTimeout(() => {
+    revealTimeoutRef.current = setTimeout(guard.bind(() => {
       setMysteryRevealStep(2);
-      revealTimeoutRef.current = setTimeout(() => {
+      revealTimeoutRef.current = setTimeout(guard.bind(() => {
         setMysteryRevealStep(3);
         AudioEngine.play("select", "ui");
-        revealTimeoutRef.current = setTimeout(() => {
+        revealTimeoutRef.current = setTimeout(guard.bind(() => {
           setResult({ winner, points: roundPoints });
-          setScores(prev => prev.map((s, i) => s + roundPoints[i]));
+          setScores(prev => prev.map((s, i) => s + (roundPoints[i] ?? 0)));
           setMysteryRevealStep(0);
           setPhase("result");
           revealTimeoutRef.current = null;
-        }, CP_FLOW_TIMINGS.CARD_FLIP_DURATION_MS);
-      }, CP_FLOW_TIMINGS.MYSTERY_RISE_MS + CP_FLOW_TIMINGS.MYSTERY_CENTER_HOLD_MS);
-    }, T_RISE);
-  }, [phase, investigationTargets, kingIndex, advisorIndex, policeIndex, thiefIndex]);
+        }), CP_FLOW_TIMINGS.CARD_FLIP_DURATION_MS);
+      }), CP_FLOW_TIMINGS.MYSTERY_RISE_MS + CP_FLOW_TIMINGS.MYSTERY_CENTER_HOLD_MS);
+    }), T_RISE);
+  }, [phase, clickedTargetId, investigationTargets, roles, guard]);
+
+  /** Tap from the UI: only the human Police may guess. */
+  const handlePoliceGuess = useCallback((targetId: string, playerIndex: number | null) => {
+    if (!canHumanGuess) return;
+    submitGuess(targetId, playerIndex);
+  }, [canHumanGuess, submitGuess]);
+
+  const submitGuessRef = useRef(submitGuess);
+  submitGuessRef.current = submitGuess;
+
+  // Bot Police: same decision rule and thinking delay as multiplayer bots.
+  useEffect(() => {
+    if (phase !== "police_turn") return;
+    const plan = planBotPoliceGuess(playersRef.current, policeIndex, investigationTargets);
+    if (!plan) return;
+
+    botTimeoutRef.current = setTimeout(guard.bind(() => {
+      botTimeoutRef.current = null;
+      submitGuessRef.current(plan.targetId, plan.playerIndex);
+    }), plan.delayMs);
+
+    return () => {
+      if (botTimeoutRef.current) {
+        clearTimeout(botTimeoutRef.current);
+        botTimeoutRef.current = null;
+      }
+    };
+  }, [phase, policeIndex, investigationTargets, guard]);
 
   const nextRound = useCallback(() => {
-    if (revealTimeoutRef.current) {
-      clearTimeout(revealTimeoutRef.current);
-      revealTimeoutRef.current = null;
-    }
+    clearTimers();
 
     if (currentRound < totalRounds) {
       setCurrentRound(prev => prev + 1);
       initRoles();
       setPhase("idle");
     }
-  }, [currentRound, totalRounds, initRoles]);
-
-  const resetGame = useCallback(() => {
-    if (revealTimeoutRef.current) {
-      clearTimeout(revealTimeoutRef.current);
-      revealTimeoutRef.current = null;
-    }
-
-    initRoles();
-    setPhase("idle");
-    setCurrentRound(1);
-    setScores([0, 0, 0, 0]);
-  }, [initRoles]);
+  }, [currentRound, totalRounds, initRoles, clearTimers]);
 
   return useMemo(() => ({
     players,
+    mode,
+    isQuickPlay,
+    canHumanGuess,
     phase,
     roles,
     clickedIndex,
@@ -215,9 +253,9 @@ export const useOfflineChorPolice = (): OfflineGameContext => {
     resetGame,
     nextRound,
   }), [
-    players, phase, roles, clickedIndex, clickedTargetId, policeIndex, kingIndex, 
-    thiefIndex, advisorIndex, investigationTargets, mysteryRevealStep, scores, 
-    result, currentRound, totalRounds, handlePlay, handlePoliceGuess, resetGame, 
+    players, mode, isQuickPlay, canHumanGuess, phase, roles, clickedIndex, clickedTargetId,
+    policeIndex, kingIndex, thiefIndex, advisorIndex, investigationTargets, mysteryRevealStep,
+    scores, result, currentRound, totalRounds, handlePlay, handlePoliceGuess, resetGame,
     nextRound
   ]);
 };

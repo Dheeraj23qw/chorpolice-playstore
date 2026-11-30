@@ -14,6 +14,7 @@ import {
 } from "../constants";
 import { InvestigationTarget } from "../types";
 import { MysteryCard } from "./MysteryCard";
+import { buildShufflePlan, ShufflePlan } from "../utils/shellGame";
 
 const JOKER_IMAGE = require("@/assets/images/chorsipahi/joker.webp");
 
@@ -31,6 +32,9 @@ type InvestigationBoardProps = {
   clickedCards: boolean[];
   mysteryShuffleStep: number;
   mysteryRevealStep?: number;
+  /** Defaults to the deterministic plan for this round + targets. */
+  plan?: ShufflePlan;
+  isPeeking?: boolean;
   handleCardClick: (index: number, targetId?: string) => void;
   localPlayerIndex?: number;
 };
@@ -44,6 +48,8 @@ export const InvestigationBoard = memo(
     clickedCards,
     mysteryShuffleStep,
     mysteryRevealStep = 0,
+    plan: planProp,
+    isPeeking = false,
     handleCardClick,
     localPlayerIndex,
   }: InvestigationBoardProps) => {
@@ -53,6 +59,8 @@ export const InvestigationBoard = memo(
     }
 
     const targets = investigationTargets.slice(0, 3);
+    const plan =
+      planProp ?? buildShufflePlan(round, targets.map((t) => t.id));
 
     // Which mystery card was picked? Physical index = 10 + slot.
     const selectedIdx = targets.findIndex((_, i) => clickedCards[10 + i]);
@@ -91,6 +99,8 @@ export const InvestigationBoard = memo(
               clickedCards={clickedCards}
               mysteryShuffleStep={mysteryShuffleStep}
               mysteryRevealStep={mysteryRevealStep}
+              plan={plan}
+              isPeeking={isPeeking}
               handleCardClick={handleCardClick}
               isLocalPlayer={
                 localPlayerIndex != null &&

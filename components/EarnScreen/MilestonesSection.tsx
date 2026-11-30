@@ -1,6 +1,6 @@
 import React from "react";
 import { ScrollView, View } from "react-native";
-import { Gift } from "lucide-react-native";
+import { Gift } from "@/components/icons/lucide";
 import { Text } from "@/components/Text";
 import { MilestoneCard } from "./MilestoneCard";
 import { RewardTier } from "@/constants/RewardsConst";

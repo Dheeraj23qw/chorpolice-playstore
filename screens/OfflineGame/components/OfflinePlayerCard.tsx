@@ -1,7 +1,7 @@
 import React, { memo } from "react";
 import { View, Pressable, TextInput, Image } from "react-native";
 import { MotiView } from "moti";
-import { Ionicons } from "@expo/vector-icons";
+import Ionicons from "@expo/vector-icons/Ionicons";
 import { LinearGradient } from "expo-linear-gradient";
 import { Text } from "@/components/Text";
 import { playerImages } from "@/constants/playerData";

@@ -1,7 +1,7 @@
 import React from "react";
 import { View, Image } from "react-native";
 import { useSelector } from "react-redux";
-import { Ionicons } from "@expo/vector-icons";
+import Ionicons from "@expo/vector-icons/Ionicons";
 
 import { RootState } from "@/redux/store";
 import { rf, wp } from "@/utils/responsive";

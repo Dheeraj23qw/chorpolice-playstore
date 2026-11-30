@@ -1,6 +1,6 @@
 import React from "react";
 import { View, Pressable, Linking, Platform, Modal } from "react-native";
-import { Ionicons } from "@expo/vector-icons";
+import Ionicons from "@expo/vector-icons/Ionicons";
 import { LinearGradient } from "expo-linear-gradient";
 import { Text } from "@/components/Text";
 import { MotiView } from "moti";

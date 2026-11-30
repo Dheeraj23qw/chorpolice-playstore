@@ -18,7 +18,7 @@ import {
   Gamepad2,
   Palette,
   Layers,
-} from "lucide-react-native";
+} from "@/components/icons/lucide";
 import { MotiView } from "moti";
 import ScreenWrapper from "@/components/screenwrapper";
 import { Text } from "@/components/Text";

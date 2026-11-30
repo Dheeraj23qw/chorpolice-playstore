@@ -1,6 +1,6 @@
 import React from "react";
 import { View } from "react-native";
-import { Coins, Zap } from "lucide-react-native";
+import { Coins, Zap } from "@/components/icons/lucide";
 import { Text } from "@/components/Text";
 import { rf } from "@/utils/responsive";
 

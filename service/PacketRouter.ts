@@ -1,6 +1,7 @@
 import { IGameEngine } from "@/service/interfaces/IGameEngine";
 
 let broadcastCallback: ((packet: any) => void) | null = null;
+let senderIdentityResolver: ((sourceIp: string) => string | undefined) | null = null;
 const engines: Set<IGameEngine> = new Set();
 
 /**
@@ -35,6 +36,19 @@ export const PacketRouter = {
   setBroadcastHandler: (cb: (packet: any) => void) => {
     broadcastCallback = cb;
   },
+
+  /**
+   * SEC-04: registers how to map a packet's source connection to the player id
+   * the HOST registered for that connection (authenticated identity). Engines
+   * must use this — never a player id or role carried inside the packet.
+   */
+  setSenderIdentityResolver: (fn: ((sourceIp: string) => string | undefined) | null) => {
+    senderIdentityResolver = fn;
+  },
+
+  /** Player id the host has bound to `sourceIp`, or undefined if unknown. */
+  resolveSender: (sourceIp?: string): string | undefined =>
+    sourceIp && senderIdentityResolver ? senderIdentityResolver(sourceIp) : undefined,
 
   /**
    * Broadcasts a locally generated packet to the network.

@@ -8,7 +8,7 @@ import {
   StyleSheet,
 } from "react-native";
 import { router, useNavigation } from "expo-router";
-import { Ionicons } from "@expo/vector-icons";
+import Ionicons from "@expo/vector-icons/Ionicons";
 import { BlurView } from "expo-blur";
 import { LinearGradient } from "expo-linear-gradient";
 import { MotiView } from "moti";

@@ -37,6 +37,26 @@ const getOrGeneratePermanentId = (): string => {
 
 export const loadOrCreateClientPlayerId = (): string => getOrGeneratePermanentId();
 
+const INSTALL_DEVICE_ID_KEY = "install_device_id";
+
+/**
+ * Stable per-install device IDENTIFIER (SEC-03). It is NOT a credential: the
+ * host authorises reconnects with the host-issued session token + room + match
+ * + seat. A device-ID mismatch can only cause a rejection, never grant access.
+ */
+export const getOrCreateInstallDeviceId = (): string => {
+  try {
+    let id = storage.getString(INSTALL_DEVICE_ID_KEY);
+    if (!id) {
+      id = `D-${generateShortId()}${generateShortId()}`;
+      storage.set(INSTALL_DEVICE_ID_KEY, id);
+    }
+    return id;
+  } catch {
+    return "D-UNKNOWN";
+  }
+};
+
 export const saveAvatar = (uri: string) => {
   try {
     storage.set(AVATAR_KEY, uri);

@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { View, TouchableOpacity, Clipboard } from "react-native";
-import { Users, Gift, Copy, Check, Share2 } from "lucide-react-native";
+import { Users, Gift, Copy, Check, Share2 } from "@/components/icons/lucide";
 import { MotiView } from "moti";
 import * as Haptics from "expo-haptics";
 import { useSelector } from "react-redux";

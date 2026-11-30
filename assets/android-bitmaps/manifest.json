@@ -1,0 +1,27 @@
+{
+  "source": "assets/images/adaptive-icon.png",
+  "sourceSha256": "e7bff79c44cc3767ca8928585d8c0ce285047a1b019a5c25498040c6e02de4d5",
+  "splashImageWidth": 200,
+  "files": {
+    "drawable-hdpi/splashscreen_logo.webp": "09338996a19fe9961271930e3ee1f51cf05f43f56ef29cf83da05a70544f2c64",
+    "drawable-mdpi/splashscreen_logo.webp": "9a5b06b60e58b90f9b63cd9aae15b112d11ae441aa46e27f7d261fd7db7966d4",
+    "drawable-xhdpi/splashscreen_logo.webp": "710ae3d3b7ffa4a82ae295dc5db2c7f69630d795615c74af944b92f1f195c5c2",
+    "drawable-xxhdpi/splashscreen_logo.webp": "7e36292f915b9fc5e770f4fa546885b3876dc0d178508050d90258ec590a3faa",
+    "drawable-xxxhdpi/splashscreen_logo.webp": "e2411c540fd61118c8fa23f71d7e05bf65d9f78214429a33f27c5936d55b100e",
+    "mipmap-hdpi/ic_launcher.webp": "3e6622d0706178200ed05e37d76956d5cf265053570e7b8752936ee391a03f2a",
+    "mipmap-hdpi/ic_launcher_foreground.webp": "97758e068b659ef5922f69835e7ac91da3416aa34dd816e71cfe4528b21516b3",
+    "mipmap-hdpi/ic_launcher_round.webp": "e6dd88fd4c6a66866f742fca5b323aae757e1ae694696e052bdcfc71c7b731fb",
+    "mipmap-mdpi/ic_launcher.webp": "0e3bc770384097ae0ddf01455abce04bf0a346720900577c89c9bf8a81424bf5",
+    "mipmap-mdpi/ic_launcher_foreground.webp": "b5652a518d51515904b3b1e6f7d333a02c2cd442bb5ceb875a4710b714912d14",
+    "mipmap-mdpi/ic_launcher_round.webp": "1d8a3e27fac7956d72355a94b2684497e854c8960015436c9af5ca40f717963d",
+    "mipmap-xhdpi/ic_launcher.webp": "12a0ccc47b55934b96137e0e5454abd339e25956a88023fb903260117d837754",
+    "mipmap-xhdpi/ic_launcher_foreground.webp": "46aa3f82425a303c47318d9a8a2776a79b6974ca9ccf6f220599224151b900b0",
+    "mipmap-xhdpi/ic_launcher_round.webp": "050221300aa814a4984f5e179ee65c4a46c877e332325aa4707ea587d8a87a72",
+    "mipmap-xxhdpi/ic_launcher.webp": "37f0f4f54b9b4f385cd59e44c0e363d46a915016e9bbf334760a02de2813cbb1",
+    "mipmap-xxhdpi/ic_launcher_foreground.webp": "75784584651352be8255b97a97d65e250a900fd3af7f0e4ff3b6a3f5c6b6d6c1",
+    "mipmap-xxhdpi/ic_launcher_round.webp": "115f6a6cfc44d0269f49087f110d2d371a6a0ec04ed118051de17df8e515609b",
+    "mipmap-xxxhdpi/ic_launcher.webp": "e90aceed3f13e3ba037ceb37c9c85b204eee7569d49fb6a3726a7b5996fc9dc9",
+    "mipmap-xxxhdpi/ic_launcher_foreground.webp": "dda8de024be4af13f4f3d1f7cab9c01df1696e34b58446e5296d81ea3036aefb",
+    "mipmap-xxxhdpi/ic_launcher_round.webp": "e255fee584af794c77de07474f726e75ee9abffcb4bd21ca3a383f08103eaff7"
+  }
+}

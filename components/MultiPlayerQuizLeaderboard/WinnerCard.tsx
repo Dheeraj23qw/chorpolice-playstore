@@ -1,7 +1,7 @@
 import React from "react";
 import { View, Image } from "react-native";
 import { Text } from "@/components/Text";
-import { Ionicons } from "@expo/vector-icons";
+import Ionicons from "@expo/vector-icons/Ionicons";
 
 export const WinnerCard = ({
   winner,

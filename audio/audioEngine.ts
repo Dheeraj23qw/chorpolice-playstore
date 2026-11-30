@@ -63,7 +63,13 @@ const soundPaths: Record<SoundName, any> = {
 const players: PlayerMap = {};
 const lastPlayed: Partial<Record<SoundName, number>> = {};
 
-let duckCounter = 0;
+// BUG-FIX (P2): ducking used a bare counter incremented on EVERY sound but
+// only decremented by an explicit stop(). One-shot SFX end on their own, so
+// after the first effect the background music stayed at 10% volume until the
+// next stopAll. Each ducking sound now holds a timed "duck lease" instead.
+const duckLeases: Partial<Record<SoundName, ReturnType<typeof setTimeout> | true>> = {};
+const DUCK_FALLBACK_MS = 1500;
+const DUCK_MAX_MS = 6000;
 
 /* ---------------- HELPERS ---------------- */
 
@@ -99,23 +105,49 @@ const createIfMissing = (name: SoundName) => {
   }
 };
 
-const duckQuiz = () => {
+const applyQuizVolume = () => {
   const quiz = players["quiz"];
   if (!isReady(quiz)) return;
-
-  duckCounter++;
-  quiz.volume = QUIZ_DUCK_VOLUME;
+  const ducked = Object.keys(duckLeases).length > 0;
+  try {
+    quiz.volume = ducked ? QUIZ_DUCK_VOLUME : CATEGORY_VOLUME.background;
+  } catch {}
 };
 
-const restoreQuizVolumeIfNeeded = () => {
-  duckCounter = Math.max(0, duckCounter - 1);
+const releaseDuck = (name: SoundName) => {
+  const lease = duckLeases[name];
+  if (lease === undefined) return;
+  if (lease !== true) clearTimeout(lease);
+  delete duckLeases[name];
+  applyQuizVolume();
+};
 
-  if (duckCounter === 0) {
-    const quiz = players["quiz"];
-    if (isReady(quiz)) {
-      quiz.volume = CATEGORY_VOLUME.background;
-    }
+const releaseAllDucks = () => {
+  (Object.keys(duckLeases) as SoundName[]).forEach((name) => {
+    const lease = duckLeases[name];
+    if (lease !== undefined && lease !== true) clearTimeout(lease);
+    delete duckLeases[name];
+  });
+  applyQuizVolume();
+};
+
+/** Looped sounds duck until stopped; one-shots duck for their own duration. */
+const duckQuiz = (name: SoundName, player: AudioPlayer, looped: boolean) => {
+  const existing = duckLeases[name];
+  if (existing !== undefined && existing !== true) clearTimeout(existing);
+
+  if (looped) {
+    duckLeases[name] = true;
+  } else {
+    const durationMs = Number.isFinite(player.duration) && player.duration > 0
+      ? player.duration * 1000
+      : DUCK_FALLBACK_MS;
+    duckLeases[name] = setTimeout(
+      () => releaseDuck(name),
+      Math.min(DUCK_MAX_MS, Math.max(300, durationMs)),
+    );
   }
+  applyQuizVolume();
 };
 
 /* ---------------- ENGINE ---------------- */
@@ -187,10 +219,11 @@ export const AudioEngine = {
 
     hardStop(player);
 
-    player.loop = LOOPED_SOUNDS.includes(name);
+    const looped = LOOPED_SOUNDS.includes(name);
+    player.loop = looped;
     player.volume = CATEGORY_VOLUME[category];
 
-    duckQuiz();
+    duckQuiz(name, player, looped);
 
     player.play();
     log("Playing:", name);
@@ -205,7 +238,7 @@ export const AudioEngine = {
     if (!isReady(player)) return;
 
     hardStop(player);
-    restoreQuizVolumeIfNeeded();
+    releaseDuck(name);
 
     log("Stopped:", name);
   },
@@ -218,8 +251,7 @@ export const AudioEngine = {
       hardStop(players[name]);
     });
 
-    duckCounter = 0;
-    restoreQuizVolumeIfNeeded();
+    releaseAllDucks();
 
     log("Stopped all except quiz");
   },
@@ -229,7 +261,7 @@ export const AudioEngine = {
       hardStop(players[key as SoundName]);
     });
 
-    duckCounter = 0;
+    releaseAllDucks();
     log("Force stopped ALL sounds");
   },
 
@@ -241,6 +273,12 @@ export const AudioEngine = {
     appStateSubscription = AppState.addEventListener("change", (state) => {
       if (state !== "active") {
         this.stopAllExceptQuiz();
+        // Battery: also pause the looping background track while backgrounded;
+        // it is resumed by ensureQuizGlobal() when the app becomes active.
+        const quiz = players["quiz"];
+        if (isReady(quiz)) {
+          try { quiz.pause(); } catch {}
+        }
       } else {
         this.ensureQuizGlobal();
       }
@@ -251,6 +289,8 @@ export const AudioEngine = {
   unloadAll() {
     this.forceStopAll();
     Object.keys(players).forEach((key) => {
+      // Release the native player — deleting the JS reference alone leaks it.
+      try { players[key as SoundName]?.remove(); } catch {}
       delete players[key as SoundName];
     });
     if (appStateSubscription) {
