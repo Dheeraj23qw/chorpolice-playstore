@@ -72,3 +72,5 @@ export const MysteryBoard: React.FC<MysteryBoardProps> = React.memo(({
     </View>
   );
 });
+
+MysteryBoard.displayName = "MysteryBoard";

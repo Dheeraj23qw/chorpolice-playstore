@@ -1,3 +1,4 @@
+/* global Buffer */
 // Minimal in-process fake of react-native-tcp-socket for transport tests.
 // Tests drive behaviour through the exported `__fake` controls.
 const { EventEmitter } = require("events");

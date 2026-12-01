@@ -560,7 +560,7 @@ export const joinLanLobby = async ({
   store.dispatch(setConnectionStatus("CONNECTING"));
   store.dispatch(setSessionError(null));
   store.dispatch(setLobbyStage("room"));
-  GameSessionTransport.useSocket(connectedIp, result!.socket);
+  GameSessionTransport.adoptSocket(connectedIp, result!.socket);
 
   clearJoinAttempts();
 

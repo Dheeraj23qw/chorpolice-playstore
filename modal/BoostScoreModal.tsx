@@ -260,7 +260,7 @@ export const BoostScoreModal: React.FC<BoostScoreModalProps> = ({
                     <Ionicons name="flash" size={19} color="#111111" />
 
                     <Text className="ml-2 font-main-bold text-[14px] uppercase tracking-[2.5px] text-black">
-                      Let's Go!
+                      Let&apos;s Go!
                     </Text>
                   </View>
                 </Pressable>

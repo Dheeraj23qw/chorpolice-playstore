@@ -388,7 +388,7 @@ export const RedeemModal = ({ visible, onClose }: Props) => {
 
                 <View className="mb-3 flex-row items-center">
                   <Text className="font-main-bold text-[10px] uppercase tracking-[1.7px] text-white/45">
-                    Enter friend's 5-digit code
+                    Enter friend&apos;s 5-digit code
                   </Text>
 
                   <View className="ml-3 h-px flex-1 bg-white/5" />

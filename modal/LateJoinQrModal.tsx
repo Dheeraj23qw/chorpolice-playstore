@@ -478,7 +478,7 @@ export const LateJoinQrModal: React.FC<LateJoinQrModalProps> = ({
                           />
 
                           <Text className="font-main-medium ml-2 text-[11px] text-white/35">
-                            Scan the QR code shown on the host's device
+                            Scan the QR code shown on the host&apos;s device
                           </Text>
                         </View>
                       )}

@@ -70,7 +70,7 @@ export const LanTroubleshootingCard: React.FC = () => {
               style={{ fontSize: rf(1.15) }}
               className="mt-0.5 font-main-md text-white/40"
             >
-              Quick fixes if LAN isn't working
+              Quick fixes if LAN isn&apos;t working
             </Text>
           </View>
         </View>

@@ -75,7 +75,7 @@ const ScoreQuizLeaderboard: React.FC<ScoreQuizLeaderboardProps> = ({
             style={{ fontSize: rf(1.2) }}
             className="mt-0.5 text-center tracking-wider text-white/50"
           >
-            Here's how everyone performed
+            Here&apos;s how everyone performed
           </Text>
         </MotiView>
 

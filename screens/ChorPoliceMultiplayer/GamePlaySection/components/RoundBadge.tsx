@@ -25,3 +25,5 @@ export const RoundBadge: React.FC<RoundBadgeProps> = React.memo(({ round }) => {
     </View>
   );
 });
+
+RoundBadge.displayName = "RoundBadge";

@@ -216,7 +216,7 @@ export const GameSessionTransport = {
   /**
    * Promotes an independently probed socket to be the official session socket.
    */
-  useSocket: (hostIp: string, socket: any) => {
+  adoptSocket: (hostIp: string, socket: any) => {
     if (isClosing) {
       try { (socket as any).__explicitlyDestroyed = true; socket.destroy(); } catch { }
       return;

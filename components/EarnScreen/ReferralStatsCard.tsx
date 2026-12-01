@@ -18,10 +18,12 @@ export const ReferralStatsCard = () => {
   const localPlayerId = useSelector((s: RootState) => s.session.localPlayerId);
 
   const referralCode = generateNumericCode(localPlayerId);
+  // BUG-FIX: hooks must run before any early return; calling useState after
+  // `return null` crashed with "Rendered more hooks than during the previous
+  // render" whenever referralCode switched between empty and set.
+  const [copied, setCopied] = useState(false);
 
   if (!referralCode) return null;
-
-  const [copied, setCopied] = useState(false);
 
   const onCardPress = () => {
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
